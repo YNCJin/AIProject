@@ -5,7 +5,7 @@ from streamdirector.agents.moderation_agent import ModerationAgent
 from streamdirector.llm.gemini_client import GeminiClient
 from streamdirector.schemas import ChatLabel, ChatMessage
 
-DATA = [json.loads(l) for l in (Path(__file__).parent / "data" / "moderation_eval.jsonl").read_text().splitlines() if l]
+DATA = [json.loads(l) for l in (Path(__file__).parent / "data" / "moderation_eval.jsonl").read_text(encoding="utf-8").splitlines() if l]
 
 
 async def _classify_each(agent, use_llm):

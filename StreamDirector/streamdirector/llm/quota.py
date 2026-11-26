@@ -29,7 +29,7 @@ class QuotaGuard:
         self.rejected = 0
         if path.exists():
             try:
-                data = json.loads(path.read_text())
+                data = json.loads(path.read_text(encoding="utf-8"))
                 if data.get("day") == self._day:
                     self._count = int(data.get("count", 0))
             except (ValueError, OSError):

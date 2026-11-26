@@ -10,7 +10,7 @@ Google AI Studio(Gemini, 무료 할당량 내)로 게임 이벤트(JSON)를 만�
 > 무료 한도를 넘기 전에 규칙 기반 이벤트로 대체합니다.
 
 ```
- 치지직 / 디스코드(테스트) / 숲(예정)
+ 치지직 / 숲(예정)
           │ 채팅·후원
           ▼
  ┌────────────────────── MCP 서버 (streamdirector.server, :8765/mcp) ──────────────────────┐
@@ -69,23 +69,11 @@ ollama pull gemma2:9b                          # (선택) 백그라운드 보정
 | `streamdirector/pipeline/orchestrator.py` | 윈도우 배칭, 후원(소액=가중치 / 고액=즉시 발동), 쿨다운·예산, 이벤트 큐, 지표, 로그 |
 | `streamdirector/llm/gemini_client.py` | Google AI Studio 호출 (Structured Output, 타임아웃, mock 모드) |
 | `streamdirector/db/database.py` | SQLite: `players`, `play_sessions`, `play_snapshots`, `saves` |
-| `streamdirector/collectors/` | 치지직(Open API 세션 + Socket.IO v2 직접 구현), 디스코드 테스트 봇, 숲(자리표시자) |
+| `streamdirector/collectors/` | 치지직(Open API 세션 + Socket.IO v2 직접 구현), 숲(자리표시자) |
 | `streamdirector/server.py` | 게임용 MCP 서버 (도구 20개) + `/health`, `/metrics`, `/chzzk/login` |
 | `docs/game_integration.md` | **게임 개발자용 연동 가이드 · 이벤트 JSON 규격 · 도구 목록** |
 
 ## 채팅 소스 설정
-
-### 디스코드 (테스트용)
-1. https://discord.com/developers/applications 에서 봇을 만들고 **Bot → MESSAGE CONTENT INTENT** 를 켭니다.
-2. OAuth2 URL Generator에서 `bot`, `applications.commands` 범위와 메시지 읽기/보내기 권한을 골라 서버에 초대합니다.
-3. `.env`에 `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`(채팅으로 쓸 채널), `DISCORD_GUILD_ID`(슬래시 명령을 바로 반영할 서버)를 넣습니다.
-4. 봇은 **AI 서버와 별도 프로세스**입니다. 서버를 먼저 켜고, 다른 터미널에서 봇을 실행합니다. 봇은 MCP로 서버에 채팅·후원을 넣고, 발동된 이벤트를 채널에 알립니다.
-   ```bash
-   .venv/bin/python -m streamdirector.discord_bot
-   ```
-   (서버 안에서 함께 돌리려면 `.env`에 `DISCORD_MODE=embedded` - 이때는 별도 봇을 실행하지 마세요. 같은 토큰으로 두 번 접속하면 메시지가 중복 처리됩니다)
-5. 채널의 일반 메시지는 시청자 채팅으로 들어갑니다. **`/후원 1000 보스 소환해줘`** 는 후원으로 처리됩니다(슬래시 명령과 텍스트 입력 모두 지원).
-   1000원당 투표 가중치가 +1 되고, 10,000원 이상이면 즉시 발동합니다. 발동된 이벤트는 같은 채널에 공지됩니다.
 
 ### 치지직
 - Client ID/Secret은 `.env`에 들어 있고, 클라이언트 인증 세션 발급과 소켓 연결(sessionKey 수신)까지 확인했습니다.
@@ -113,7 +101,7 @@ ollama pull gemma2:9b                          # (선택) 백그라운드 보정
 | `heal_player`, `buff_player`, `debuff_player` | 회복, 공격력·속도·무적·재생 / 둔화·약화·시야 축소 |
 | `change_weather`, `enemy_speed` | 비·눈·폭풍·안개·밤·맑음, 짐승 가속·감속 |
 
-게임 화면 오른쪽 아래 TEST 버튼 중 `AI: ...` 버튼으로 디스코드 없이 연동을 확인할 수 있습니다.
+게임 화면 오른쪽 아래 TEST 버튼 중 `AI: ...` 버튼으로 방송 없이 연동을 확인할 수 있습니다.
 
 ## 로그
 

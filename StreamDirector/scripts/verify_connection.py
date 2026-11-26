@@ -316,7 +316,7 @@ def main() -> None:
     ap.add_argument("--llm-mode", choices=["live", "mock", "off"], help="서버 LLM_MODE 덮어쓰기")
     ap.add_argument("--deep", action="store_true", help="health_check 에서 Gemini 실제 호출")
     ap.add_argument("--remote-moderation", action="store_true", help="검열 에이전트를 별도 MCP 프로세스로 실행")
-    ap.add_argument("--with-collectors", action="store_true", help="치지직/디스코드 수집기도 함께 기동")
+    ap.add_argument("--with-collectors", action="store_true", help="치지직 수집기도 함께 기동")
     args = ap.parse_args()
 
     report = asyncio.run(run(args))

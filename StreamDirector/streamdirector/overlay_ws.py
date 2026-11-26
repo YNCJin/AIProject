@@ -3,8 +3,8 @@
 게임의 기존 ChatClient(YNCsurvival/src/game/net/ChatClient.ts)와 같은 메시지 형식을 보내므로
 게임은 접속 주소만 바꾸면 된다. AI 이벤트 자체는 MCP(poll_events)로 받고, 이 채널은 화면 표시용이다.
 
-  {"type": "chat", "platform": "discord", "user": "닉네임", "text": "내용", "ts": 1791450000.1, "filtered": false}
-  {"type": "donation", "platform": "discord", "user": "닉네임", "amount": 10000, "text": "보스 소환", "ts": ...}
+  {"type": "chat", "platform": "chzzk", "user": "닉네임", "text": "내용", "ts": 1791450000.1, "filtered": false}
+  {"type": "donation", "platform": "chzzk", "user": "닉네임", "amount": 10000, "text": "보스 소환", "ts": ...}
   {"type": "event", "session_id": "...", "event_type": "spawn_boss", "overlay_text": "...", ...}
 
 욕설·광고(규칙 기반 1차 판정)는 화면에 원문을 띄우지 않고 "(필터링된 메시지)"로 바꿔 보낸다.

@@ -7,7 +7,7 @@ const RECONNECT_DELAY_MS = 3000;
 export interface ChatMessage
 {
     type: 'chat';
-    platform: string;   //  'chzzk' | 'discord' | 'test' ...
+    platform: string;   //  'chzzk' | 'test' ...
     user: string;
     text: string;
     ts: number;

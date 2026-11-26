@@ -1,10 +1,9 @@
-"""게임 연동용 기능: /ws 채팅 오버레이, 'active' 세션 별칭, 디스코드 봇 알림 루프."""
+"""게임 연동용 기능: /ws 채팅 오버레이, 'active' 세션 별칭."""
 
 import asyncio
 
 from starlette.testclient import TestClient
 
-from streamdirector.discord_bot import announce_loop
 from streamdirector.schemas import ChatMessage, Donation, GameEvent
 from streamdirector.server import build_app
 
@@ -35,29 +34,3 @@ def test_active_alias_follows_latest_session():
     assert len(orch.sessions["s1"].buffer) == 1
     assert orch.resolve("active") == "s1" and orch.resolve("other") == "other"
 
-
-async def test_discord_announce_loop_skips_old_session_events():
-    calls = []
-    responses = [
-        {"session_id": "s1", "events": [], "last_seq": 5},  # 첫 응답: 기존 이벤트는 건너뜀
-        {"session_id": "s1", "events": [GameEvent(event_type="spawn_boss", seq=6).model_dump(mode="json")], "last_seq": 6},
-    ]
-
-    class Link:
-        async def call(self, tool, args):
-            calls.append(args["since_seq"])
-            if not responses:
-                raise asyncio.CancelledError
-            return responses.pop(0)
-
-    announced = []
-
-    class Bot:
-        async def announce(self, sid, ev):
-            announced.append((sid, ev.event_type.value))
-
-    try:
-        await announce_loop(Link(), Bot())
-    except asyncio.CancelledError:
-        pass
-    assert calls == [0, 5, 6] and announced == [("s1", "spawn_boss")]

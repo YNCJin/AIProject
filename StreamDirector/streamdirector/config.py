@@ -59,6 +59,8 @@ class Settings:
     port: int = field(default_factory=lambda: _env_int("MCP_PORT", 8765))
     moderation_port: int = field(default_factory=lambda: _env_int("MODERATION_PORT", 8766))
     cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "*"))
+    # MCP 에 접속을 허용할 게임 배포 주소 (localhost 는 항상 허용). 다른 사이트가 내 PC 서버를 호출하는 것은 계속 차단
+    game_origins: str = field(default_factory=lambda: _env("GAME_ORIGINS", "https://yncjin.github.io"))
     db_path: Path = field(default_factory=lambda: Path(_env("DB_PATH", str(ROOT_DIR / "data" / "streamdirector.db"))))
     log_dir: Path = field(default_factory=lambda: Path(_env("LOG_DIR", str(ROOT_DIR / "logs"))))
     max_save_bytes: int = field(default_factory=lambda: _env_int("MAX_SAVE_BYTES", 256 * 1024))
@@ -95,12 +97,6 @@ class Settings:
     chzzk_enabled: bool = field(default_factory=lambda: _env_bool("CHZZK_ENABLED", True))
     soop_client_id: str = field(default_factory=lambda: _env("SOOP_CLIENT_ID", ""))
     soop_client_secret: str = field(default_factory=lambda: _env("SOOP_CLIENT_SECRET", ""))
-    discord_bot_token: str = field(default_factory=lambda: _env("DISCORD_BOT_TOKEN", ""))
-    discord_channel_id: int | None = field(default_factory=lambda: int(_env("DISCORD_CHANNEL_ID", "0") or 0) or None)
-    # standalone: 별도 프로세스(python -m streamdirector.discord_bot) / embedded: MCP 서버 안에서 실행
-    discord_mode: str = field(default_factory=lambda: _env("DISCORD_MODE", "standalone"))
-    streamdirector_mcp_url: str = field(default_factory=lambda: _env("STREAMDIRECTOR_MCP_URL", "http://127.0.0.1:8765/mcp"))
-    discord_guild_id: int | None = field(default_factory=lambda: int(_env("DISCORD_GUILD_ID", "0") or 0) or None)
     # 테스트/검증 시 외부 수집기를 끄기 위한 스위치
     collectors_enabled: bool = field(default_factory=lambda: _env_bool("COLLECTORS_ENABLED", True))
 

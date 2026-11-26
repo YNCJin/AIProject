@@ -10,7 +10,7 @@ const LINE_GAP = 4;
 const WRAP_WIDTH = 440;
 
 //  채팅 앞에 붙는 출처 표시
-const PLATFORM_TAG: Record<string, string> = { chzzk: '[치지직] ', discord: '[디코] ' };
+const PLATFORM_TAG: Record<string, string> = { chzzk: '[치지직] ' };
 
 //  메인 메뉴 / 게임 / 게임오버 어느 화면에서든 위에 떠 있는 채팅 오버레이
 //  Preloader에서 launch 되며, scene 목록 마지막에 있어서 항상 맨 위에 그려진다

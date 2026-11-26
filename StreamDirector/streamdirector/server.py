@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
 from starlette.routing import WebSocketRoute
@@ -25,7 +26,6 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 
 from . import __version__
 from .collectors.chzzk import ChzzkAuth, ChzzkCollector
-from .collectors.discord_bot import DiscordCollector
 from .collectors.soop import SoopCollector
 from .config import settings
 from .db.database import Database, SaveConflict
@@ -49,7 +49,6 @@ class AppState:
     orch: Orchestrator
     chzzk_auth: ChzzkAuth
     chzzk: ChzzkCollector | None = None
-    discord: DiscordCollector | None = None
     soop: SoopCollector | None = None
     overlay: OverlayHub = field(default_factory=OverlayHub)
     started_at: float = field(default_factory=time.time)
@@ -86,16 +85,9 @@ class AppState:
                          settings.host, settings.port)
         self.soop = SoopCollector(settings.soop_client_id, settings.soop_client_secret, on_chat, on_donation)
         self.soop.start()
-        # 디스코드 봇은 기본적으로 별도 프로세스(python -m streamdirector.discord_bot)로 실행한다.
-        # DISCORD_MODE=embedded 일 때만 서버 안에서 함께 실행 (같은 토큰으로 두 번 띄우지 않도록)
-        if settings.discord_bot_token and settings.discord_mode == "embedded":
-            self.discord = DiscordCollector(settings.discord_bot_token, on_chat, on_donation,
-                                            settings.discord_channel_id, settings.discord_guild_id)
-            orch.listeners.append(self.discord.announce)
-            self.discord.start()
 
     async def stop(self) -> None:
-        for c in (self.chzzk, self.discord, self.soop):
+        for c in (self.chzzk, self.soop):
             if c:
                 await c.stop()
         await self.orch.stop()
@@ -106,15 +98,9 @@ class AppState:
             "chzzk": self.chzzk.status if self.chzzk else
             {"state": "disabled" if not self.chzzk_auth.configured else "not_started"},
             "soop": self.soop.status if self.soop else {"state": "disabled"},
-            "discord": self.discord.status if self.discord else {
-                "state": "standalone" if settings.discord_mode != "embedded" else "disabled",
-                "reason": "별도 프로세스(python -m streamdirector.discord_bot)로 실행" if settings.discord_mode != "embedded"
-                else "DISCORD_BOT_TOKEN 미설정"},
             "overlay_clients": len(self.overlay.clients),
             "active_session_id": self.orch.active_session_id,
         }
-        if self.discord:
-            st["discord"] = {**self.discord.status, "latency_ms": self.discord.latency_ms()}
         return st
 
 
@@ -346,12 +332,25 @@ class PrivateNetworkAccessMiddleware:
         await self.app(scope, receive, send_with_header)
 
 
+def _transport_security() -> TransportSecuritySettings | None:
+    """MCP SDK 는 localhost 서버면 localhost Origin 만 허용한다 (DNS 리바인딩 방지).
+    GitHub Pages 에 배포된 게임도 접속할 수 있도록 GAME_ORIGINS 를 허용 목록에 더한다."""
+    if settings.host not in ("127.0.0.1", "localhost", "::1"):
+        return None
+    extra = [o.strip().rstrip("/") for o in settings.game_origins.split(",") if o.strip()]
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
+        allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*", *extra],
+    )
+
+
 def build_app(state: AppState | None = None, collectors: bool | None = None) -> tuple[Starlette, AppState]:
     """uvicorn 으로 띄울 ASGI 앱. 파이프라인 루프와 수집기는 앱 lifespan 에서 시작된다."""
     setup_logging()
     state = state or create_state()
     mcp = create_server(state)
-    app = mcp.streamable_http_app(json_response=True, host=settings.host)
+    app = mcp.streamable_http_app(json_response=True, host=settings.host, transport_security=_transport_security())
     inner_lifespan = app.router.lifespan_context
     use_collectors = settings.collectors_enabled if collectors is None else collectors
 

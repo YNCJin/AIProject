@@ -50,7 +50,7 @@ class ChzzkAuth:
         self.refresh_token = refresh_token
         self._state = ""
         if not access_token and token_file.exists():
-            data = json.loads(token_file.read_text())
+            data = json.loads(token_file.read_text(encoding="utf-8"))
             self.access_token = data.get("accessToken", "")
             self.refresh_token = data.get("refreshToken", "")
 

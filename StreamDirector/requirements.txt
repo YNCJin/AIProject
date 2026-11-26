@@ -5,8 +5,8 @@ python-dotenv>=1.0
 uvicorn>=0.54
 httpx>=0.28
 websockets>=16.0
-discord.py>=2.7
 pytest>=8
 pytest-asyncio>=1.0
 torch>=2.14
 transformers>=5.19
+tzdata>=2024.1; sys_platform == "win32"   # Windows 에는 시간대 DB 가 없어서 필요 (Gemini 할당량 리셋 시각 계산)
