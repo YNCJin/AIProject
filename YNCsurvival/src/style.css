@@ -38,6 +38,7 @@ body {
     flex: 1 1 auto;
     min-width: 0;
     height: 100%;
+    overflow: hidden;           /* 게임 화면이 영역보다 커져도 채팅창을 덮거나 페이지가 밀리지 않게 */
     background: #04040f;
 }
 
