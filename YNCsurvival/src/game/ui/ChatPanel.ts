@@ -1,4 +1,4 @@
-import { ChatClient, ChatMessage, DonationMessage, EventNotice, MIDDLEWARE_WS_URL } from '../net/ChatClient';
+import { ChatClient, ChatMessage, CycleNotice, DonationMessage, EventNotice, MIDDLEWARE_WS_URL } from '../net/ChatClient';
 
 //  화면 오른쪽 방송 채팅창 (index.html 의 #chat-panel 을 채운다)
 //  - AI 서버(StreamDirector)의 채팅 WebSocket 으로 치지직 채팅 / 후원 / AI 이벤트 알림을 받아 표시
@@ -10,6 +10,13 @@ const MAX_LINES = 200;              //  이보다 많아지면 오래된 줄부�
 const PLATFORM_BADGE: Record<string, { label: string; className: string }> = {
     chzzk: { label: '치지직', className: 'badge' },
     test: { label: '테스트', className: 'badge test' },
+};
+
+//  채팅 의도(이벤트 종류) 이름
+const INTENT_NAMES: Record<string, string> = {
+    spawn_enemies: '몹 소환', spawn_boss: '보스 소환', heal_player: '회복', buff_player: '버프',
+    debuff_player: '디버프', drop_item: '아이템', change_weather: '날씨', speed_up_enemies: '적 가속',
+    slow_down_enemies: '적 감속',
 };
 
 //  닉네임마다 고정된 색 (같은 사람은 항상 같은 색)
@@ -66,6 +73,33 @@ class ChatPanel
         this.line('event', `⚡ ${message.overlay_text}`);
     }
 
+    //  채팅 반영 주기 구분선: "▼ 게임 반영 시작" ~ "▲ 게임 반영됨" 사이의 채팅이 한 번에 집계되어 반영된다
+    cycle (message: CycleNotice)
+    {
+        if (message.phase === 'start')
+        {
+            const sec = Math.round(message.decision_sec ?? 30);
+            this.line('cycle start', `▼ 게임 반영 시작 · 지금부터 ${sec}초 동안의 채팅을 모읍니다`);
+            return;
+        }
+
+        const tally = (message.tally ?? [])
+            .map((t) => `${INTENT_NAMES[t.intent] ?? t.intent} ${formatVotes(t.votes)}`)
+            .join(' · ');
+        const li = this.line(`cycle end ${message.status ?? ''}`);
+        const title = {
+            event: `▲ 게임 반영됨${message.overlay_text ? ` · ${message.overlay_text}` : ''}`,
+            throttled: '▲ 반영 보류 · 이벤트가 너무 잦아 이번 주기는 건너뜀',
+            none: '▲ 게임 반영 없음 · 요청 채팅이 없었음',
+            error: '▲ 반영 실패 · 서버 오류',
+        }[message.status ?? 'none'];
+        li.append(span('title', title));
+        if (tally)
+        {
+            li.append(document.createElement('br'), span('tally', `집계: ${tally}`));
+        }
+    }
+
     //  시스템 알림 (연결 상태 등). ok = false 면 빨간색
     system (text: string, ok = true)
     {
@@ -111,6 +145,7 @@ class ChatPanel
             //  후원은 표시만 한다. 나방 여왕 소환은 AI 서버가 spawn_boss 이벤트로 보내면 systems/AudienceEvents.ts 가 처리
             onDonation: (message) => this.donation(message),
             onEvent: (message) => this.event(message),
+            onCycle: (message) => this.cycle(message),
             onStatus: (connected) => {
                 this.setStatus(connected);
                 if (connected)
@@ -147,6 +182,11 @@ function span (className: string, text: string): HTMLSpanElement
     el.className = className;
     el.textContent = text;
     return el;
+}
+
+function formatVotes (votes: number): string
+{
+    return `${Number.isInteger(votes) ? votes : votes.toFixed(1)}표`;
 }
 
 function nickColor (nick: string): string

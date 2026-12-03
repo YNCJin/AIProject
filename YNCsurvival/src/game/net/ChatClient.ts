@@ -25,6 +25,19 @@ export interface EventNotice
     donor: string | null;
 }
 
+//  채팅 반영 주기 구분선: 시작(첫 채팅이 들어옴) / 끝(스택 1위 이벤트가 게임에 반영됨)
+export interface CycleNotice
+{
+    type: 'cycle';
+    phase: 'start' | 'end';
+    cycle: number;
+    decision_sec?: number;                                         //  start: 몇 초 뒤 반영되는지
+    status?: 'event' | 'throttled' | 'none' | 'error';             //  end: 결과
+    overlay_text?: string;
+    tally?: { intent: string; votes: number; voters: number }[];   //  end: 의도별 스택 (높은 순)
+    reflected_chats?: number;                                      //  end: 반영된 채팅 수
+}
+
 export interface DonationMessage
 {
     type: 'donation';
@@ -41,6 +54,7 @@ export interface ChatClientHandlers
     onChat: (message: ChatMessage) => void;
     onDonation?: (message: DonationMessage) => void;
     onEvent?: (message: EventNotice) => void;
+    onCycle?: (message: CycleNotice) => void;
     onStatus?: (connected: boolean) => void;
 }
 
@@ -84,6 +98,10 @@ export class ChatClient
             else if (type === 'event')
             {
                 this.handlers.onEvent?.(data as EventNotice);
+            }
+            else if (type === 'cycle')
+            {
+                this.handlers.onCycle?.(data as CycleNotice);
             }
         };
 

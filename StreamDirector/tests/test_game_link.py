@@ -13,6 +13,8 @@ def test_overlay_ws_relays_chat_filters_abuse_and_sends_events():
     with TestClient(app) as client, client.websocket_connect("/ws") as ws:
         orch = state.orch
         client.portal.call(lambda: orch.ingest_chat("active", [ChatMessage(user_id="a", nickname="시청자", text="보스 소환해줘")]))
+        start = ws.receive_json()       # 첫 채팅 앞에 '게임 반영 시작' 구분선
+        assert (start["type"], start["phase"]) == ("cycle", "start")
         chat = ws.receive_json()
         assert (chat["type"], chat["user"], chat["text"], chat["filtered"]) == ("chat", "시청자", "보스 소환해줘", False)
         client.portal.call(lambda: orch.ingest_chat("active", [ChatMessage(user_id="b", nickname="t", text="시발 노잼")]))

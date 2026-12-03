@@ -6,6 +6,9 @@
   {"type": "chat", "platform": "chzzk", "user": "닉네임", "text": "내용", "ts": 1791450000.1, "filtered": false}
   {"type": "donation", "platform": "chzzk", "user": "닉네임", "amount": 10000, "text": "보스 소환", "ts": ...}
   {"type": "event", "session_id": "...", "event_type": "spawn_boss", "overlay_text": "...", ...}
+  {"type": "cycle", "phase": "start", "cycle": 3, "decision_sec": 30}            채팅 반영 주기 시작
+  {"type": "cycle", "phase": "end", "cycle": 3, "status": "event", "overlay_text": "...",
+   "tally": [{"intent": "spawn_enemies", "votes": 5, "voters": 4}, ...], "reflected_chats": 5}   주기 끝 (게임 반영됨)
 
 욕설·광고(규칙 기반 1차 판정)는 화면에 원문을 띄우지 않고 "(필터링된 메시지)"로 바꿔 보낸다.
 """
@@ -40,6 +43,9 @@ class OverlayHub:
     def __init__(self) -> None:
         self.clients: set[WebSocket] = set()
         self.sent = 0
+        #  구분선(cycle)과 채팅의 순서가 바뀌지 않도록 한 줄로 세워 차례대로 보낸다
+        self._queue: asyncio.Queue[dict[str, Any]] | None = None
+        self._sender: asyncio.Task | None = None
 
     async def endpoint(self, ws: WebSocket) -> None:
         await ws.accept()
@@ -55,13 +61,23 @@ class OverlayHub:
             log.info("overlay client disconnected (%d)", len(self.clients))
 
     def publish(self, message: dict[str, Any]) -> None:
-        """동기 콜백에서도 부를 수 있도록 전송은 태스크로 넘긴다."""
+        """동기 콜백에서도 부를 수 있도록 큐에 넣고, 전송 태스크 하나가 들어온 순서대로 보낸다."""
         if not self.clients:
             return
         try:
-            asyncio.get_running_loop().create_task(self._broadcast(message))
+            loop = asyncio.get_running_loop()
         except RuntimeError:
-            pass
+            return
+        if self._queue is None:
+            self._queue = asyncio.Queue()
+        self._queue.put_nowait(message)
+        if self._sender is None or self._sender.done():
+            self._sender = loop.create_task(self._drain())
+
+    async def _drain(self) -> None:
+        assert self._queue is not None
+        while not self._queue.empty():
+            await self._broadcast(self._queue.get_nowait())
 
     async def _broadcast(self, message: dict[str, Any]) -> None:
         for ws in list(self.clients):
@@ -77,6 +93,8 @@ class OverlayHub:
             text, filtered = _clean(payload.text)
             self.publish({"type": "chat", "platform": payload.platform, "user": (payload.nickname or "익명")[:MAX_USER_LEN],
                           "text": text, "ts": payload.ts, "filtered": filtered})
+        elif kind == "cycle" and isinstance(payload, dict):
+            self.publish({"type": "cycle", **payload, "ts": time.time()})
         elif kind == "donation" and isinstance(payload, Donation):
             text, filtered = _clean(payload.text)
             self.publish({"type": "donation", "platform": "donation", "user": (payload.nickname or "익명")[:MAX_USER_LEN],

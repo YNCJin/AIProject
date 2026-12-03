@@ -3,6 +3,7 @@
 - logs/server.log          : 일반 애플리케이션 로그
 - logs/ai_results.jsonl    : 파이프라인 1회 실행(조회) 결과 - 입력 요약, 검증, LLM 원문, 최종 이벤트, 지연시간
 - logs/moderation.jsonl    : 검열 에이전트의 메시지별 판정 (user_id는 해시로 익명화)
+- logs/reflected_chats.jsonl : 채팅 반영 주기(30초)마다 어떤 채팅이 어떤 이벤트로 게임에 반영됐는지 (user 는 해시)
 - logs/connection.jsonl    : 통신 상태 점검 결과
 
 AI 산출 데이터는 DB가 아닌 위 JSONL 로그로만 남긴다.

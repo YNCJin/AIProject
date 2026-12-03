@@ -42,3 +42,34 @@ async def test_donation_fires_immediately_without_stacking():
     assert r["mode"] == "instant" and r["result"]["event"]["event_type"] == "spawn_boss"
     s = orch.session("s")
     assert Intent.HEAL_PLAYER in s.stacks and Intent.SPAWN_BOSS not in s.stacks   # 채팅 스택은 그대로 유지
+
+
+async def test_cycle_markers_and_reflected_chat_log():
+    import json
+
+    from streamdirector.config import settings
+
+    orch = Orchestrator()
+    notices = []
+    orch.chat_listeners.append(lambda kind, payload: notices.append((kind, payload)))
+
+    orch.ingest_chat("s", [chat("a", "몹 더 보내줘"), chat("b", "ㅋㅋㅋ")])
+    orch.ingest_chat("s", [chat("c", "몬스터 소환해줘"), chat("d", "힐 줘")])
+    kinds = [k if k != "cycle" else f"cycle:{p['phase']}" for k, p in notices]
+    assert kinds == ["cycle:start", "chat", "chat", "chat", "chat"]     # 시작 구분선은 첫 채팅 앞에 한 번만
+
+    result = await orch.decide("s")                                      # 대기 중인 채팅도 마감 전에 반영
+    assert result.status == "event" and result.event.event_type == "spawn_enemies"
+    kind, end = notices[-1]
+    assert kind == "cycle" and end["phase"] == "end" and end["status"] == "event"
+    assert end["reflected_chats"] == 2 and end["tally"][0]["intent"] == "spawn_enemies"
+
+    rec = json.loads((settings.log_dir / "reflected_chats.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert rec["status"] == "event" and rec["reflected_intent"] == "spawn_enemies"
+    assert [c["text"] for c in rec["reflected_chats"]] == ["몹 더 보내줘", "몬스터 소환해줘"]
+    assert "a" not in [c["user"] for c in rec["reflected_chats"]]        # 사용자 ID 는 해시로만
+
+    # 요청 없는 잡담만 있었던 주기도 '반영할 요청 없음' 으로 닫힘
+    orch.ingest_chat("s", [chat("e", "안녕하세요")])
+    assert await orch.decide("s") is None
+    assert notices[-1][1]["phase"] == "end" and notices[-1][1]["status"] == "none"

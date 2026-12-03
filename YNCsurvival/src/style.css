@@ -171,6 +171,32 @@ body {
     color: var(--violet);
 }
 
+/* 채팅 반영 주기 구분선 */
+.chat-list .cycle {
+    margin: 8px 0;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-dim);
+    background: rgba(0, 225, 157, 0.06);
+    border: 1px dashed rgba(0, 225, 157, 0.35);
+}
+
+.chat-list .cycle.end.event {
+    color: var(--accent);
+    background: rgba(0, 225, 157, 0.1);
+    border-style: solid;
+}
+
+.chat-list .cycle .title {
+    font-weight: 700;
+}
+
+.chat-list .cycle .tally {
+    color: var(--text-dim);
+}
+
 
 .chat-notice {
     margin: 8px 12px;

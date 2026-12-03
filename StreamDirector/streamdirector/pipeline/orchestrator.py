@@ -1,9 +1,11 @@
 """파이프라인 오케스트레이터.
 
 채팅: 수집 -> (CHAT_WINDOW_SEC 마다) [검열 에이전트] -> [데이터 확인] -> 의도별 스택 누적
-      -> (EVENT_DECISION_SEC=30초 마다) 스택이 가장 높은 의도 하나 -> 쿨다운/예산 -> [Gemini 이벤트 엔진] -> 이벤트 큐 -> 게임(MCP)
+      -> 반영 주기(첫 채팅부터 EVENT_DECISION_SEC=30초) 끝에 스택이 가장 높은 의도 하나
+      -> 쿨다운/예산 -> [Gemini 이벤트 엔진] -> 이벤트 큐 -> 게임(MCP)
+      반영 주기의 시작/끝은 채팅 오버레이(/ws)에 "cycle" 메시지로 알려 화면에 구분선을 띄운다
 후원: 메시지가 있으면 스택을 거치지 않고 즉시 [검열] -> [데이터 확인] -> 이벤트 발동 (쿨다운 무시)
-모든 실행 결과는 logs/ai_results.jsonl 에 기록된다 (DB 저장 없음).
+모든 실행 결과는 logs/ai_results.jsonl, 반영 주기마다 어떤 채팅이 반영됐는지는 logs/reflected_chats.jsonl (DB 저장 없음).
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ class IntentStack:
     votes: float = 0.0
     voters: set[str] = field(default_factory=set)
     samples: list[str] = field(default_factory=list)
+    chats: list[dict[str, Any]] = field(default_factory=list)   # 이 의도로 분류된 채팅 (로그용, user 는 해시)
 
 
 @dataclass
@@ -56,6 +59,11 @@ class SessionState:
     # 의도별 스택 (EVENT_DECISION_SEC 마다 가장 높은 의도를 발동하고 비움)
     stacks: dict[Intent, IntentStack] = field(default_factory=dict)
     stack_first_ts: float | None = None   # 스택에 처음 쌓인 채팅의 시각 (채팅~이벤트 지연 측정용)
+    # 반영 주기: 첫 채팅이 들어오면 열리고, EVENT_DECISION_SEC 뒤 1위 이벤트를 발동하며 닫힌다
+    cycle_id: int = 0
+    cycle_open: bool = False
+    cycle_started_at: float | None = None        # monotonic (주기 계산용)
+    cycle_started_wall: float | None = None      # 실제 시각 (로그용)
 
 
 class Orchestrator:
@@ -107,6 +115,8 @@ class Orchestrator:
     def ingest_chat(self, session_id: str, messages: list[ChatMessage]) -> int:
         session_id = self.resolve(session_id)
         s = self.session(session_id)
+        if messages and not s.cycle_open:
+            self._open_cycle(s)
         for m in messages:
             self._notify_chat("chat", m)
         room = settings.max_messages_per_window * 2 - len(s.buffer)
@@ -151,8 +161,12 @@ class Orchestrator:
         self.counters["runs"] += 1
         self.counters["messages"] += len(messages)
         try:
-            mod_summary, batch = await self._moderate_and_validate(session_id, messages, weights, s.game_state,
-                                                                   lat, log_rec)
+            mod_summary, batch, accepted = await self._moderate_and_validate(session_id, messages, weights,
+                                                                             s.game_state, lat, log_rec)
+            for m in accepted:
+                if m.intent != Intent.NONE:
+                    s.stacks.setdefault(m.intent, IntentStack()).chats.append(
+                        {"user": anonymize(m.user_id), "text": m.text, "weight": round(m.weight, 2)})
             if not batch.ok:
                 return self._finish(log_rec, t0, lat, PipelineResult(
                     request_id=request_id, session_id=session_id, event=None, status="no_event",
@@ -182,13 +196,31 @@ class Orchestrator:
         return {i.value: round(st.votes, 2) for i, st in sorted(s.stacks.items(), key=lambda kv: -kv[1].votes)}
 
     # ------------------------------------------------------------------ 결정 주기 (스택 -> 이벤트)
+    def _open_cycle(self, s: SessionState) -> None:
+        s.cycle_id += 1
+        s.cycle_open = True
+        s.cycle_started_at = time.monotonic()
+        s.cycle_started_wall = time.time()
+        self._notify_chat("cycle", {"phase": "start", "session_id": s.session_id, "cycle": s.cycle_id,
+                                    "decision_sec": settings.event_decision_sec})
+
     async def decide(self, session_id: str) -> PipelineResult | None:
-        """스택이 가장 높은 의도 하나를 발동하고 스택을 비운다. 스택이 없으면 None."""
+        """반영 주기 마감: 스택이 가장 높은 의도 하나를 발동하고 스택을 비운다.
+        어떤 채팅이 반영됐는지 logs/reflected_chats.jsonl 에 남기고, 채팅 오버레이에 주기 끝을 알린다."""
         s = self.session(session_id)
-        if not s.stacks:
+        # 마감 직전까지 들어온 채팅도 이번 주기에 포함 (대기 중인 채팅 묶음과 처리 중인 묶음을 먼저 끝냄)
+        await self.flush_window(session_id)
+        if self._flush_tasks:
+            await asyncio.gather(*list(self._flush_tasks), return_exceptions=True)
+        if not s.stacks and not s.cycle_open:
             return None
+        cycle, started_wall = s.cycle_id, s.cycle_started_wall
+        s.cycle_open, s.cycle_started_at, s.cycle_started_wall = False, None, None
         stacks, first_ts = s.stacks, s.stack_first_ts
         s.stacks, s.stack_first_ts = {}, None
+        if not stacks:
+            self._close_cycle(s, cycle, started_wall, None, [], "none", "반영할 요청 없음")
+            return None
 
         total = sum(st.votes for st in stacks.values())
         all_voters = set().union(*(st.voters for st in stacks.values()))
@@ -207,24 +239,56 @@ class Orchestrator:
                                    "stacks": {i.value: round(st.votes, 2) for i, st in ranked},
                                    "game_state": s.game_state.model_dump()}
         try:
-            return await self._decide_and_publish(s, batch, "vote", None, request_id, t0, lat, log_rec, {},
-                                                  first_ts)
+            result = await self._decide_and_publish(s, batch, "vote", None, request_id, t0, lat, log_rec, {},
+                                                    first_ts)
         except Exception as e:
             log.exception("decision error")
             self.counters["errors"] += 1
-            return self._finish(log_rec, t0, lat, PipelineResult(
+            result = self._finish(log_rec, t0, lat, PipelineResult(
                 request_id=request_id, session_id=session_id, event=None, status="error",
                 detail=f"{type(e).__name__}: {e}"))
+        self._close_cycle(s, cycle, started_wall, result, ranked, result.status, result.detail)
+        return result
+
+    def _close_cycle(self, s: SessionState, cycle: int, started_wall: float | None, result: PipelineResult | None,
+                     ranked: list[tuple[Intent, IntentStack]], status: str, detail: str) -> None:
+        """반영 주기 끝: 어떤 채팅이 반영됐는지 로그로 남기고 화면에 '게임 반영됨' 구분선을 띄운다."""
+        event = result.event if result else None
+        reflected = ranked[0] if ranked and status == "event" else None
+        write_jsonl("reflected_chats", {
+            "session_id": s.session_id,
+            "cycle": cycle,
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started_wall)) if started_wall else None,
+            "decided_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "status": status,             # event(반영됨) | throttled(발동 한도로 보류) | none(요청 없음) | error
+            "detail": detail,
+            "event": {"seq": event.seq, "event_type": event.event_type.value, "variant": event.variant,
+                      "overlay_text": event.overlay_text} if event else None,
+            "reflected_intent": reflected[0].value if reflected else None,
+            "reflected_chats": reflected[1].chats if reflected else [],
+            "stacks": [{"intent": i.value, "votes": round(st.votes, 2), "voters": len(st.voters), "chats": st.chats}
+                       for i, st in ranked],
+        })
+        self._notify_chat("cycle", {
+            "phase": "end", "session_id": s.session_id, "cycle": cycle, "status": status,
+            "overlay_text": event.overlay_text if event else "",
+            "tally": [{"intent": i.value, "votes": round(st.votes, 2), "voters": len(st.voters)} for i, st in ranked],
+            "reflected_chats": len(reflected[1].chats) if reflected else 0,
+        })
 
     async def decision_loop(self) -> None:
-        """EVENT_DECISION_SEC 마다 모든 세션의 스택을 검사해 1위 이벤트를 발동."""
+        """반영 주기가 열린 지 EVENT_DECISION_SEC 가 지난 세션의 1위 이벤트를 발동."""
+        tick = min(0.5, settings.event_decision_sec / 4)
         while True:
-            await asyncio.sleep(settings.event_decision_sec)
-            for sid in list(self.sessions):
-                try:
-                    await self.decide(sid)
-                except Exception:
-                    log.exception("decision failed for %s", sid)
+            await asyncio.sleep(tick)
+            now = time.monotonic()
+            for sid, s in list(self.sessions.items()):
+                if s.cycle_open and s.cycle_started_at is not None \
+                        and now - s.cycle_started_at >= settings.event_decision_sec:
+                    try:
+                        await self.decide(sid)
+                    except Exception:
+                        log.exception("decision failed for %s", sid)
 
     async def window_loop(self) -> None:
         """첫 채팅 도착 후 window_sec 가 지나면 해당 세션 윈도우를 마감·처리 (어떤 채팅도 window_sec 이상 대기하지 않음)."""
@@ -282,7 +346,7 @@ class Orchestrator:
         self.counters["messages"] += len(messages)
 
         try:
-            mod_summary, batch = await self._moderate_and_validate(session_id, messages, weights, gs, lat, log_rec)
+            mod_summary, batch, _ = await self._moderate_and_validate(session_id, messages, weights, gs, lat, log_rec)
             if not batch.ok:
                 return self._finish(log_rec, t0, lat, PipelineResult(
                     request_id=request_id, session_id=session_id, event=None, status="no_event",
@@ -300,7 +364,7 @@ class Orchestrator:
     async def _moderate_and_validate(self, session_id: str, messages: list[ChatMessage],
                                      weights: dict[int, float] | None, gs: GameState,
                                      lat: dict[str, float],
-                                     log_rec: dict[str, Any]) -> tuple[dict[str, Any], ValidatedBatch]:
+                                     log_rec: dict[str, Any]) -> tuple[dict[str, Any], ValidatedBatch, list]:
         # 1) 검열 에이전트
         t = time.perf_counter()
         mod = await self.moderation.moderate(messages, weights, session_id=session_id)
@@ -315,7 +379,7 @@ class Orchestrator:
         batch = validate_batch(mod, gs)
         lat["validation"] = round((time.perf_counter() - t) * 1000, 2)
         log_rec.update(moderation=mod_summary, validation=batch.summary())
-        return mod_summary, batch
+        return mod_summary, batch, mod.accepted
 
     async def _decide_and_publish(self, s: SessionState, batch: ValidatedBatch, source: str,
                                   donor: Donation | None, request_id: str, t0: float, lat: dict[str, float],
