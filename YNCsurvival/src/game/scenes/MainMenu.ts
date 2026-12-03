@@ -37,7 +37,7 @@ export class MainMenu extends Scene
         }).setOrigin(0.5);
         this.tweens.add({ targets: start, alpha: 0.4, duration: 900, yoyo: true, repeat: -1 });
 
-        this.add.text(width / 2, height - 120, '이동: WASD / 방향키   공격은 자동   M: 소리 켜기/끄기', {
+        this.add.text(width / 2, height - 120, '이동: WASD / 방향키   공격은 자동   ESC: 일시정지   M: 소리 켜기/끄기', {
             fontFamily: 'Arial, sans-serif', fontSize: 18, color: '#8a82a8'
         }).setOrigin(0.5);
 

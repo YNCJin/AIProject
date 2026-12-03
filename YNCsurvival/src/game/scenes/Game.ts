@@ -23,6 +23,7 @@ import { Weapon, WeaponContext } from '../weapons/Weapon';
 import { InfiniteBackground } from '../world/InfiniteBackground';
 import { Lighting } from '../world/Lighting';
 import { LevelUpData } from './LevelUp';
+import { PauseData } from './Pause';
 import { AudienceEvent, getStreamDirector, StreamDirectorClient } from '../net/StreamDirectorClient';
 import { AudienceEvents } from '../systems/AudienceEvents';
 import { chatPanel } from '../ui/ChatPanel';
@@ -138,6 +139,7 @@ export class Game extends Scene
         const keyboard = this.input.keyboard!;
         this.cursors = keyboard.createCursorKeys();
         this.wasd = keyboard.addKeys({ up: 'W', down: 'S', left: 'A', right: 'D' }) as Game['wasd'];
+        keyboard.on('keydown-ESC', () => this.openPause());
 
         this.hud = new Hud(this);
         this.updateWorld();
@@ -465,6 +467,24 @@ export class Game extends Scene
             case 'emberShot': return new EmberShot(ctx);
             case 'emberPool': return new EmberPool(ctx);
         }
+    }
+
+    //  ESC: 일시정지 (레벨업 화면이 떠 있거나 판이 끝난 뒤에는 무시)
+    openPause ()
+    {
+        if (this.isGameOver || this.pendingLevelUps > 0)
+        {
+            return;
+        }
+        const data: PauseData = {
+            onResume: () => {
+                //  멈춰 있는 동안 뗀 이동 키가 눌린 채로 남지 않도록 초기화
+                this.input.keyboard!.resetKeys();
+                this.scene.resume();
+            }
+        };
+        this.scene.pause();
+        this.scene.launch('Pause', data);
     }
 
     onLevelUp ()

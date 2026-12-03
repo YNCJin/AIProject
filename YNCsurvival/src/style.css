@@ -171,21 +171,6 @@ body {
     color: var(--violet);
 }
 
-.chat-jump {
-    position: absolute;
-    left: 50%;
-    bottom: 150px;
-    transform: translateX(-50%);
-    padding: 6px 12px;
-    border: 0;
-    border-radius: 16px;
-    font: inherit;
-    font-size: 12px;
-    color: var(--text);
-    background: #2c2f36;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-    cursor: pointer;
-}
 
 .chat-notice {
     margin: 8px 12px;
@@ -198,47 +183,6 @@ body {
     flex-shrink: 0;
 }
 
-.chat-form {
-    display: flex;
-    gap: 6px;
-    margin: 0 12px 12px;
-    padding: 6px;
-    border-radius: 10px;
-    background: var(--box-bg);
-    flex-shrink: 0;
-}
-
-.chat-form input {
-    flex: 1;
-    min-width: 0;
-    padding: 8px;
-    border: 0;
-    outline: none;
-    font: inherit;
-    font-size: 14px;
-    color: var(--text);
-    background: transparent;
-}
-
-.chat-form input::placeholder {
-    color: var(--text-dim);
-}
-
-.chat-form button {
-    padding: 0 12px;
-    border: 0;
-    border-radius: 7px;
-    font: inherit;
-    font-size: 13px;
-    font-weight: 700;
-    color: #0b0b0e;
-    background: var(--accent);
-    cursor: pointer;
-}
-
-.chat-form:focus-within {
-    box-shadow: 0 0 0 1px #3a3d45;
-}
 
 /* 좁은 화면(휴대폰 등): 게임 위, 채팅 아래 */
 @media (max-width: 820px) {
@@ -262,7 +206,4 @@ body {
         display: none;
     }
 
-    .chat-jump {
-        bottom: 70px;
-    }
 }

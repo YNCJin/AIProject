@@ -3,6 +3,7 @@ import { GameOver } from './scenes/GameOver';
 import { Game as MainGame } from './scenes/Game';
 import { LevelUp } from './scenes/LevelUp';
 import { MainMenu } from './scenes/MainMenu';
+import { Pause } from './scenes/Pause';
 import { AUTO, Game, Scale } from 'phaser';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, installCrispText } from './display';
 import { Preloader } from './scenes/Preloader';
@@ -41,7 +42,8 @@ const config: Phaser.Types.Core.GameConfig = {
         MainMenu,
         MainGame,
         GameOver,
-        LevelUp         //  Game 위에 겹쳐 그려지도록 Game 뒤에 둔다
+        LevelUp,        //  Game 위에 겹쳐 그려지도록 Game 뒤에 둔다
+        Pause
     ]
 };
 
@@ -51,7 +53,7 @@ const StartGame = (parent: string) => {
     sound.install();
 
     const game = new Game({ ...config, parent });
-    chatPanel.mount(game);     //  오른쪽 채팅창 (index.html)
+    chatPanel.mount();     //  오른쪽 채팅창 (index.html)
     return game;
 
 }

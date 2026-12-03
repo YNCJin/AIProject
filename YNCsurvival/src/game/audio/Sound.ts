@@ -44,8 +44,7 @@ class SoundSystem
         window.addEventListener('pointerdown', unlock);
         window.addEventListener('keydown', (e) => {
             unlock();
-            const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-            if (e.code === 'KeyM' && !e.repeat && !typing)
+            if (e.code === 'KeyM' && !e.repeat)
             {
                 this.toggleMute();
             }
