@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/favicon.png" />
@@ -10,7 +10,33 @@
 
 <body>
     <div id="app">
-        <div id="game-container"></div>
+        <!-- 왼쪽: 게임 화면 (남은 공간을 모두 사용) -->
+        <main id="stage">
+            <div id="game-container"></div>
+        </main>
+
+        <!-- 오른쪽: 방송 채팅창 (src/game/ui/ChatPanel.ts 가 채움) -->
+        <aside id="chat-panel" aria-label="채팅">
+            <header class="chat-header">
+                <span class="chat-title">채팅</span>
+                <span class="chat-status" id="chat-status" title="채팅 서버 연결 상태">
+                    <i class="dot"></i><span class="label">연결 중</span>
+                </span>
+            </header>
+
+            <ol class="chat-list" id="chat-list" aria-live="polite"></ol>
+            <button class="chat-jump" id="chat-jump" type="button" hidden>새 채팅 보기 ↓</button>
+
+            <div class="chat-notice">
+                쾌적한 시청 환경을 위해 욕설·광고 메시지는 필터링됩니다.
+                <br>채팅이 모이면 AI가 게임에 이벤트를 일으킵니다.
+            </div>
+
+            <form class="chat-form" id="chat-form" autocomplete="off">
+                <input id="chat-input" type="text" maxlength="100" placeholder="채팅을 입력해주세요 (Enter)" />
+                <button type="submit">전송</button>
+            </form>
+        </aside>
     </div>
     <script type="module" src="/src/main.ts"></script>
 </body>

@@ -25,7 +25,7 @@ import { Lighting } from '../world/Lighting';
 import { LevelUpData } from './LevelUp';
 import { AudienceEvent, getStreamDirector, StreamDirectorClient } from '../net/StreamDirectorClient';
 import { AudienceEvents } from '../systems/AudienceEvents';
-import type { ChatOverlay } from './ChatOverlay';
+import { chatPanel } from '../ui/ChatPanel';
 
 const PLAYER_NICKNAME = '등불지기';
 const STATE_REPORT_MS = 2000;       //  AI 서버로 게임 상태를 보내는 주기 (LLM 상황 판단용)
@@ -174,9 +174,7 @@ export class Game extends Scene
         this.save = null;
 
         this.ai = getStreamDirector((connected) => {
-            const overlay = this.scene.get('ChatOverlay') as ChatOverlay | null;
-            overlay?.addLine(connected ? '[시스템] AI 서버 연결됨' : '[시스템] AI 서버 연결 끊김 - 재연결 시도 중',
-                connected ? '#81c784' : '#e57373');
+            chatPanel.system(connected ? 'AI 서버 연결됨' : 'AI 서버 연결 끊김 - 재연결 시도 중', connected);
         });
         //  레벨업 화면 등으로 씬이 멈춰 있을 때 온 이벤트는 모아 뒀다가 다시 진행될 때 적용
         this.ai.startEvents((event) => this.pendingAudience.push(event));

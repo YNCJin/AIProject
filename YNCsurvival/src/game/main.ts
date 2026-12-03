@@ -1,5 +1,4 @@
 import { Boot } from './scenes/Boot';
-import { ChatOverlay } from './scenes/ChatOverlay';
 import { GameOver } from './scenes/GameOver';
 import { Game as MainGame } from './scenes/Game';
 import { LevelUp } from './scenes/LevelUp';
@@ -8,6 +7,7 @@ import { AUTO, Game, Scale } from 'phaser';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, installCrispText } from './display';
 import { Preloader } from './scenes/Preloader';
 import { sound } from './audio/Sound';
+import { chatPanel } from './ui/ChatPanel';
 
 //  Find out more information about the Game Config at:
 //  https://docs.phaser.io/api-documentation/typedef/types-core#gameconfig
@@ -41,8 +41,7 @@ const config: Phaser.Types.Core.GameConfig = {
         MainMenu,
         MainGame,
         GameOver,
-        LevelUp,        //  Game 위에 겹쳐 그려지도록 Game 뒤에 둔다
-        ChatOverlay     //  항상 맨 위에 그려지도록 마지막에 둔다
+        LevelUp         //  Game 위에 겹쳐 그려지도록 Game 뒤에 둔다
     ]
 };
 
@@ -51,7 +50,9 @@ const StartGame = (parent: string) => {
     installCrispText();
     sound.install();
 
-    return new Game({ ...config, parent });
+    const game = new Game({ ...config, parent });
+    chatPanel.mount(game);     //  오른쪽 채팅창 (index.html)
+    return game;
 
 }
 

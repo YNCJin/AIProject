@@ -33,9 +33,6 @@ export class Preloader extends Scene
     {
         createTextures(this);
 
-        //  채팅 오버레이는 다른 씬과 동시에 계속 실행
-        this.scene.launch('ChatOverlay');
-
         this.scene.start('MainMenu');
     }
 }
