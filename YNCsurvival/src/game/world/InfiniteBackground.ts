@@ -3,7 +3,7 @@ import { GROUND_TILE_SIZE, GROUND_VARIANTS } from '../art/Textures';
 import { DEPTH } from '../config';
 
 //  무한 스크롤 배경
-//  화면을 덮을 만큼의 배경 이미지(1024x768 화면 기준 3x3 = 9장)만 만들어 두고,
+//  화면을 덮을 만큼의 배경 이미지(1024x768 화면이면 3x3 = 9장, 16:9 면 4x3 = 12장)만 만들어 두고,
 //  플레이어가 이동해서 칸이 바뀌면 새로 만들지 않고 기존 이미지를 다음 위치로 옮겨 재사용한다
 //  각 칸의 무늬는 칸 좌표로 정해지므로 같은 곳에 돌아오면 같은 바닥이 보인다
 export class InfiniteBackground

@@ -1,4 +1,4 @@
-import { setupCamera } from '../display';
+import { GAME_HEIGHT, GAME_WIDTH, setupCamera } from '../display';
 import { Scene } from 'phaser';
 import { createTextures } from '../art/Textures';
 
@@ -13,8 +13,9 @@ export class Preloader extends Scene
     {
         setupCamera(this);
         //  진행 막대 (외곽선 + 차오르는 금색 막대)
-        this.add.rectangle(512, 384, 468, 32).setStrokeStyle(1, 0xffd27a);
-        const bar = this.add.rectangle(512 - 230, 384, 4, 28, 0xffd27a);
+        const cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2;
+        this.add.rectangle(cx, cy, 468, 32).setStrokeStyle(1, 0xffd27a);
+        const bar = this.add.rectangle(cx - 230, cy, 4, 28, 0xffd27a);
 
         this.load.on('progress', (progress: number) => {
             bar.width = 4 + (460 * progress);

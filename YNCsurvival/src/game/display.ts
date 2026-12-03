@@ -1,11 +1,27 @@
 //  화면 해상도 관리
-//  - 게임 안의 모든 좌표와 배치는 GAME_WIDTH x GAME_HEIGHT(1024x768) 기준으로 쓴다
+//  - 게임 안의 모든 좌표와 배치는 GAME_WIDTH x GAME_HEIGHT 기준으로 쓴다
+//    세로는 768 고정, 가로는 브라우저 창 비율에 맞춰 1024(4:3) ~ 1792(21:9) 사이로 늘어나 좌우를 꽉 채운다
+//    (16:9 화면이면 약 1365) -> 화면 요소는 반드시 GAME_WIDTH / SCREEN 기준으로 배치할 것 (1024 를 직접 쓰지 말 것)
 //  - 실제 캔버스는 브라우저 창 크기 x 디스플레이 배율(125%, 150% ...)에 맞춰 RENDER_SCALE 배로 크게 그리고,
 //    각 씬의 카메라를 RENDER_SCALE 배 확대해서 맞춘다 -> 늘려서 흐려지는 일 없이 선명하게 보임
+//  - 게임을 연 뒤 창 크기를 바꾸면 새로고침해야 새 비율이 적용됨 (그 전까지는 비율을 유지한 채 여백이 생김)
 //  - 그림(art/Textures.ts)은 ART_SCALE 배 크기로 그려 두고 화면에는 1/ART_SCALE 로 줄여서 표시
 
-export const GAME_WIDTH = 1024;
 export const GAME_HEIGHT = 768;
+const MIN_GAME_WIDTH = 1024;    //  4:3 보다 좁은 창은 위아래에 여백
+const MAX_GAME_WIDTH = 1792;    //  21:9 보다 넓은 창은 좌우에 여백 (너무 넓으면 몬스터가 멀리서 생겨 난이도가 바뀜)
+
+function computeGameWidth (): number
+{
+    if (typeof window === 'undefined' || !window.innerHeight)
+    {
+        return MIN_GAME_WIDTH;
+    }
+    const width = Math.round(GAME_HEIGHT * window.innerWidth / window.innerHeight);
+    return Math.min(MAX_GAME_WIDTH, Math.max(MIN_GAME_WIDTH, width));
+}
+
+export const GAME_WIDTH = computeGameWidth();
 export const SCREEN = { width: GAME_WIDTH, height: GAME_HEIGHT };
 
 const MAX_RENDER_SCALE = 2.5;   //  너무 큰 캔버스는 느려지므로 상한
@@ -38,7 +54,7 @@ export function artScale (scale = 1): number
     return scale / ART_SCALE;
 }
 
-//  모든 씬에서 create() 시작 시 호출: 좌표 1024x768 을 실제 캔버스 크기로 확대
+//  모든 씬에서 create() 시작 시 호출: 좌표 GAME_WIDTH x GAME_HEIGHT 를 실제 캔버스 크기로 확대
 export function setupCamera (scene: Phaser.Scene)
 {
     scene.cameras.main.setOrigin(0, 0).setZoom(RENDER_SCALE);
