@@ -22,7 +22,7 @@ async def test_full_game_flow_over_mcp():
         sid = (await c.call_tool("start_play_session", {"player_id": "p9", "nickname": "t"})).structured_content["session_id"]
         await c.call_tool("update_game_state", {"session_id": sid, "game_state": {"wave": 5, "player_hp": 90}})
 
-        # 윈도우 배칭 -> 롱폴링으로 이벤트 수신
+        # 윈도우 배칭 -> 의도 스택 -> 결정 주기(테스트 1초)에 1위 이벤트 -> 롱폴링으로 수신
         msgs = [{"user_id": f"u{i}", "text": "보스 소환해줘"} for i in range(5)] + [{"user_id": "x", "text": "시발"}]
         await c.call_tool("ingest_chat", {"session_id": sid, "messages": msgs})
         t = time.perf_counter()
@@ -34,13 +34,16 @@ async def test_full_game_flow_over_mcp():
         r = (await c.call_tool("process_chat_batch", {"session_id": sid, "messages": msgs[:3]})).structured_content
         assert r["status"] == "throttled"
 
-        # 고액 후원 = 쿨다운 무시 즉시 발동, 소액 = 가중치
+        # 후원 = 금액과 상관없이 쿨다운 무시 즉시 발동, 메시지 없으면 표시만
         big = (await c.call_tool("ingest_donation", {"session_id": sid, "donation": {
             "user_id": "rich", "nickname": "큰손", "amount": 10000, "text": "보스 소환해줘"}})).structured_content
         assert big["mode"] == "instant" and big["result"]["event"]["donor"] == "큰손"
         small = (await c.call_tool("ingest_donation", {"session_id": sid, "donation": {
             "user_id": "s", "amount": 1000, "text": "힐 줘"}})).structured_content
-        assert small == {"mode": "vote", "weight": 2.0}
+        assert small["mode"] == "instant" and small["result"]["status"] == "event"
+        silent = (await c.call_tool("ingest_donation", {"session_id": sid, "donation": {
+            "user_id": "q", "amount": 1000, "text": ""}})).structured_content
+        assert silent == {"mode": "display_only"}
 
         # 욕설 후원은 이벤트 없음
         bad = (await c.call_tool("ingest_donation", {"session_id": sid, "donation": {

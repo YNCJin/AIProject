@@ -125,7 +125,7 @@ class PipelineResult(BaseModel):
     request_id: str
     session_id: str
     event: GameEvent | None
-    status: str  # event | no_event | throttled | error
+    status: str  # event | stacked(채팅 스택에 쌓임) | no_event | throttled | error
     detail: str = ""
     moderation: dict[str, Any] = Field(default_factory=dict)
     validation: dict[str, Any] = Field(default_factory=dict)

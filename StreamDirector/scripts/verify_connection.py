@@ -106,7 +106,8 @@ async def run(args) -> dict:
             port = free_port()
             env = {**os.environ, "MCP_PORT": str(port), "MCP_HOST": "127.0.0.1",
                    "COLLECTORS_ENABLED": "1" if args.with_collectors else "0",
-                   "CHAT_WINDOW_SEC": str(window_sec), "EVENT_COOLDOWN_SEC": "0", "MAX_EVENTS_PER_MINUTE": "1000",
+                   "CHAT_WINDOW_SEC": str(window_sec), "EVENT_DECISION_SEC": str(args.decision),
+                   "EVENT_COOLDOWN_SEC": "0", "MAX_EVENTS_PER_MINUTE": "1000",
                    "DB_PATH": str(ROOT / "data" / "verify.db")}
             if args.llm_mode:
                 env["LLM_MODE"] = args.llm_mode
@@ -184,7 +185,7 @@ async def run(args) -> dict:
                 t_send = time.time()
                 await c.call_tool("ingest_chat", {"session_id": sid, "messages": msgs})
                 got = None
-                while got is None and time.time() - t_send < window_sec + 8:
+                while got is None and time.time() - t_send < window_sec + args.decision + 8:
                     r = (await c.call_tool("poll_events", {"session_id": sid, "since_seq": last_seq,
                                                            "wait_ms": 5000})).structured_content
                     if r["events"]:
@@ -313,6 +314,9 @@ def main() -> None:
     ap.add_argument("--batches", type=int, default=10)
     ap.add_argument("--realtime-rounds", type=int, default=5)
     ap.add_argument("--window", type=float, default=float(os.getenv("CHAT_WINDOW_SEC", "2.0")))
+    # 채팅은 의도 스택에 쌓였다가 결정 주기(기본 30초)에 발동한다. 처리 지연만 재기 위해 검증용 서버는 주기를 짧게 둔다
+    ap.add_argument("--decision", type=float, default=0.2,
+                    help="검증용 서버의 EVENT_DECISION_SEC (--url 로 기존 서버를 쓰면 그 서버 설정을 따름)")
     ap.add_argument("--llm-mode", choices=["live", "mock", "off"], help="서버 LLM_MODE 덮어쓰기")
     ap.add_argument("--deep", action="store_true", help="health_check 에서 Gemini 실제 호출")
     ap.add_argument("--remote-moderation", action="store_true", help="검열 에이전트를 별도 MCP 프로세스로 실행")

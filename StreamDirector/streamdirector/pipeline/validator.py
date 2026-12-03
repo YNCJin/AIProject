@@ -24,6 +24,7 @@ class IntentTally(BaseModel):
     voters: int
     share: float
     samples: list[str] = Field(default_factory=list)
+    voter_ids: list[str] = Field(default_factory=list, exclude=True)   # 스택 누적 시 인원 중복 제거용
 
 
 class ValidatedBatch(BaseModel):
@@ -78,7 +79,8 @@ def validate_batch(moderation: ModerationResult, game_state: GameState) -> Valid
     total = sum(votes.values())
     all_voters = {u for (u, _) in best}
     tallies = sorted(
-        (IntentTally(intent=i, votes=v, voters=len(voters[i]), share=v / total if total else 0, samples=samples[i])
+        (IntentTally(intent=i, votes=v, voters=len(voters[i]), share=v / total if total else 0, samples=samples[i],
+                     voter_ids=sorted(voters[i]))
          for i, v in votes.items()),
         key=lambda t: (-t.votes, -t.voters, t.intent.value),
     )

@@ -18,6 +18,7 @@ Google AI Studio(Gemini, 무료 할당량 내)로 게임 이벤트(JSON)를 만�
  │   → ① 검열 에이전트 (로컬: 규칙 → kor_unsmile → KcELECTRA → [Ollama 백그라운드 보정])      │
  │        별도 MCP 프로세스로 분리 가능 :8766                                                │
  │   → ② 데이터 확인 (1인 1표, 후원 가중치, 최소 참여 조건 → 미달 시 LLM 호출 생략)            │
+ │   → 채팅: 의도별 스택에 누적, 30초마다 스택 1위 이벤트 하나만 아래로 (후원은 바로 아래로)    │
  │   → ③ 쿨다운 / 분당 개입 예산                                                             │
  │   → ④ Gemini 이벤트 생성 (JSON Schema 강제, 할당량 가드) → 클램핑 → 실패/한도 시 규칙 폴백 │
  │   → ⑤ 이벤트 큐 → poll_events 롱폴링                                                      │
@@ -66,7 +67,7 @@ ollama pull gemma2:9b                          # (선택) 백그라운드 보정
 | `streamdirector/agents/rules.py` | 욕설(우회 표기 `시1발`, `ㅅ ㅂ`, 전각 문자 포함)·광고·링크·무의미 반복·명령 의도 규칙 |
 | `streamdirector/pipeline/validator.py` | 데이터 확인 — 의도 집계, 1인 1표, 가중치 범위, 게임 상태 보정 |
 | `streamdirector/pipeline/event_engine.py` | Gemini 이벤트 생성, 투표에 없는 이벤트 거부, 값 범위 클램핑, 폴백 |
-| `streamdirector/pipeline/orchestrator.py` | 윈도우 배칭, 후원(소액=가중치 / 고액=즉시 발동), 쿨다운·예산, 이벤트 큐, 지표, 로그 |
+| `streamdirector/pipeline/orchestrator.py` | 윈도우 배칭, 의도별 스택과 30초 결정 주기(`EVENT_DECISION_SEC`), 후원 즉시 발동, 쿨다운·예산, 이벤트 큐, 지표, 로그 |
 | `streamdirector/llm/gemini_client.py` | Google AI Studio 호출 (Structured Output, 타임아웃, mock 모드) |
 | `streamdirector/db/database.py` | SQLite: `players`, `play_sessions`, `play_snapshots`, `saves` |
 | `streamdirector/collectors/` | 치지직(Open API 세션 + Socket.IO v2 직접 구현), 숲(자리표시자) |

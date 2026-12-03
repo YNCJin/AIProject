@@ -42,6 +42,8 @@ class Settings:
 
     # --- 채팅 파이프라인 ---
     window_sec: float = field(default_factory=lambda: _env_float("CHAT_WINDOW_SEC", 2.0))
+    # 채팅 의도는 스택에 쌓이고, 이 주기마다 스택이 가장 높은 이벤트 하나만 발동 (후원은 즉시)
+    event_decision_sec: float = field(default_factory=lambda: _env_float("EVENT_DECISION_SEC", 30.0))
     max_messages_per_window: int = field(default_factory=lambda: _env_int("MAX_MESSAGES_PER_WINDOW", 300))
     max_msgs_per_user_per_window: int = field(default_factory=lambda: _env_int("MAX_MSGS_PER_USER_PER_WINDOW", 3))
     max_message_len: int = field(default_factory=lambda: _env_int("MAX_MESSAGE_LEN", 120))
@@ -50,7 +52,6 @@ class Settings:
 
     # --- 후원 / 개입 예산 ---
     donation_vote_unit: int = field(default_factory=lambda: _env_int("DONATION_VOTE_UNIT", 1000))
-    donation_instant_threshold: int = field(default_factory=lambda: _env_int("DONATION_INSTANT_THRESHOLD", 10000))
     event_cooldown_sec: float = field(default_factory=lambda: _env_float("EVENT_COOLDOWN_SEC", 8.0))
     max_events_per_minute: int = field(default_factory=lambda: _env_int("MAX_EVENTS_PER_MINUTE", 6))
 

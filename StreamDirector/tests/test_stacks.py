@@ -1,0 +1,44 @@
+"""채팅 의도 스택: 채팅은 바로 발동하지 않고 쌓였다가, 결정 주기마다 가장 높은 스택 하나만 발동. 후원은 즉시."""
+
+from streamdirector.pipeline.orchestrator import Orchestrator
+from streamdirector.schemas import ChatMessage, Donation, Intent
+
+
+def chat(user: str, text: str) -> ChatMessage:
+    return ChatMessage(user_id=user, nickname=user, text=text)
+
+
+async def test_chats_stack_and_highest_stack_fires_once():
+    orch = Orchestrator()
+    # 여러 번에 나눠 들어온 채팅: 힐 3명, 보스 2명 (같은 사람이 다른 윈도우에서 또 외쳐도 인원은 1명)
+    r = await orch.stack_chats("s", [chat("a", "힐 줘"), chat("b", "보스 소환해줘")])
+    assert r.status == "stacked" and r.event is None
+    await orch.stack_chats("s", [chat("c", "체력 회복 좀"), chat("d", "보스 불러줘")])
+    await orch.stack_chats("s", [chat("e", "힐 주세요"), chat("a", "힐 줘 제발")])
+
+    s = orch.session("s")
+    assert not s.events                                     # 아직 아무 이벤트도 발동하지 않음
+    assert s.stacks[Intent.HEAL_PLAYER].votes > s.stacks[Intent.SPAWN_BOSS].votes
+    assert len(s.stacks[Intent.HEAL_PLAYER].voters) == 3     # a 는 두 번 외쳤지만 1명
+
+    result = await orch.decide("s")
+    assert result.status == "event" and result.event.event_type == "heal_player"
+    assert len(s.events) == 1 and not s.stacks              # 1위 하나만 발동, 스택은 비워짐
+    assert result.event.supporters == 5                     # 이번 주기 참여 인원 전체
+
+    assert await orch.decide("s") is None                   # 새 채팅이 없으면 다음 주기엔 아무 일 없음
+
+
+async def test_abuse_and_chatter_do_not_stack():
+    orch = Orchestrator()
+    r = await orch.stack_chats("s", [chat("a", "시발 노잼"), chat("b", "ㅋㅋㅋ 재밌다")])
+    assert r.status == "no_event" and not orch.session("s").stacks
+
+
+async def test_donation_fires_immediately_without_stacking():
+    orch = Orchestrator()
+    await orch.stack_chats("s", [chat("a", "힐 줘")])
+    r = await orch.ingest_donation("s", Donation(user_id="d", nickname="후원자", amount=1000, text="보스 소환해줘"))
+    assert r["mode"] == "instant" and r["result"]["event"]["event_type"] == "spawn_boss"
+    s = orch.session("s")
+    assert Intent.HEAL_PLAYER in s.stacks and Intent.SPAWN_BOSS not in s.stacks   # 채팅 스택은 그대로 유지

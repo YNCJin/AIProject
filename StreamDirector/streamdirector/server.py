@@ -227,11 +227,12 @@ def create_server(state: AppState) -> MCPServer:
         return {"deleted": await db.delete_save(player_id, slot)}
 
     # ------------------------------------------------------------------ 채팅 / AI 이벤트
-    @mcp.tool(description="채팅 입력 (윈도우 배칭 대기열에 추가, CHAT_WINDOW_SEC 마다 자동 처리).")
+    @mcp.tool(description="채팅 입력. CHAT_WINDOW_SEC 마다 검열·의도 판별 후 의도별 스택에 쌓이고, "
+                          "EVENT_DECISION_SEC(기본 30초)마다 스택이 가장 높은 이벤트 하나가 발동.")
     async def ingest_chat(session_id: str, messages: list[ChatMessage]) -> dict[str, Any]:
         return {"queued": orch.ingest_chat(session_id, messages)}
 
-    @mcp.tool(description="후원 입력. 소액=다음 투표 가중치, 고액(DONATION_INSTANT_THRESHOLD 이상)=즉시 발동.")
+    @mcp.tool(description="후원 입력. 메시지가 있으면 금액과 상관없이 즉시 발동 (쿨다운 무시), 없으면 표시만.")
     async def ingest_donation(session_id: str, donation: Donation) -> dict[str, Any]:
         return await orch.ingest_donation(session_id, donation)
 

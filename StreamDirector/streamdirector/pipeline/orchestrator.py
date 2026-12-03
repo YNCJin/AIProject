@@ -1,6 +1,8 @@
 """파이프라인 오케스트레이터.
 
-채팅 수집 -> [검열 에이전트] -> [데이터 확인] -> [Gemini 이벤트 엔진] -> 쿨다운/예산 -> 이벤트 큐 -> 게임(MCP)
+채팅: 수집 -> (CHAT_WINDOW_SEC 마다) [검열 에이전트] -> [데이터 확인] -> 의도별 스택 누적
+      -> (EVENT_DECISION_SEC=30초 마다) 스택이 가장 높은 의도 하나 -> 쿨다운/예산 -> [Gemini 이벤트 엔진] -> 이벤트 큐 -> 게임(MCP)
+후원: 메시지가 있으면 스택을 거치지 않고 즉시 [검열] -> [데이터 확인] -> 이벤트 발동 (쿨다운 무시)
 모든 실행 결과는 logs/ai_results.jsonl 에 기록된다 (DB 저장 없음).
 """
 
@@ -20,11 +22,19 @@ from ..agents.moderation_agent import ModerationAgent
 from ..agents.remote import RemoteModerationAgent
 from ..config import settings
 from ..logging_setup import anonymize, write_jsonl
-from ..schemas import ChatMessage, Donation, EventType, GameEvent, GameState, PipelineResult
+from ..schemas import ChatMessage, Donation, EventType, GameEvent, GameState, Intent, PipelineResult
 from .event_engine import EventEngine
-from .validator import validate_batch
+from .validator import IntentTally, ValidatedBatch, validate_batch
 
 log = logging.getLogger("streamdirector.orchestrator")
+
+
+@dataclass
+class IntentStack:
+    """결정 주기 사이에 쌓이는 한 의도(이벤트)의 스택."""
+    votes: float = 0.0
+    voters: set[str] = field(default_factory=set)
+    samples: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -43,6 +53,9 @@ class SessionState:
     ingested: int = 0
     # 현재 윈도우의 첫 메시지 도착 시각 (고정 주기가 아니라 첫 채팅 기준으로 윈도우를 연다)
     window_started_at: float | None = None
+    # 의도별 스택 (EVENT_DECISION_SEC 마다 가장 높은 의도를 발동하고 비움)
+    stacks: dict[Intent, IntentStack] = field(default_factory=dict)
+    stack_first_ts: float | None = None   # 스택에 처음 쌓인 채팅의 시각 (채팅~이벤트 지연 측정용)
 
 
 class Orchestrator:
@@ -59,6 +72,7 @@ class Orchestrator:
         self.counters = {"runs": 0, "events": 0, "no_event": 0, "throttled": 0, "errors": 0,
                          "messages": 0, "blocked_messages": 0}
         self._loop_task: asyncio.Task | None = None
+        self._decision_task: asyncio.Task | None = None
         self._flush_tasks: set[asyncio.Task] = set()
         # 이벤트 발동 시 호출되는 콜백 (디스코드 알림, 오버레이 등)
         self.listeners: list[Any] = []
@@ -104,32 +118,113 @@ class Orchestrator:
         return len(accepted)
 
     async def ingest_donation(self, session_id: str, donation: Donation) -> dict[str, Any]:
-        """소액: 다음 윈도우 투표에 가중치로 반영 / 고액: 즉시 발동."""
+        """후원은 스택을 거치지 않고 금액과 상관없이 즉시 발동 (메시지가 없으면 화면 표시만)."""
         session_id = self.resolve(session_id)
-        s = self.session(session_id)
+        self.session(session_id)
         self._notify_chat("donation", donation)
-        msg = ChatMessage(user_id=donation.user_id, nickname=donation.nickname, text=donation.text or "",
+        if not donation.text.strip():
+            return {"mode": "display_only"}
+        msg = ChatMessage(user_id=donation.user_id, nickname=donation.nickname, text=donation.text,
                           ts=donation.ts, platform="donation")
-        weight = 1.0 + donation.amount / max(1, settings.donation_vote_unit)
-        if donation.amount >= settings.donation_instant_threshold and donation.text.strip():
-            result = await self.run_pipeline(session_id, [msg], {0: min(weight, 20.0)}, source="donation",
-                                             donor=donation)
-            return {"mode": "instant", "result": result.model_dump()}
-        if donation.text.strip():
-            if not s.buffer:
-                s.window_started_at = time.monotonic()
-            s.buffer.append(msg)
-            s.buffer_weights[len(s.buffer) - 1] = min(weight, 20.0)
-        return {"mode": "vote", "weight": round(min(weight, 20.0), 2)}
+        weight = min(1.0 + donation.amount / max(1, settings.donation_vote_unit), 20.0)
+        result = await self.run_pipeline(session_id, [msg], {0: weight}, source="donation", donor=donation)
+        return {"mode": "instant", "result": result.model_dump()}
 
-    # ------------------------------------------------------------------ 윈도우 처리
+    # ------------------------------------------------------------------ 윈도우 처리 (채팅 -> 스택)
     async def flush_window(self, session_id: str) -> PipelineResult | None:
         s = self.session(session_id)
         if not s.buffer:
             return None
         msgs, weights = s.buffer, s.buffer_weights
         s.buffer, s.buffer_weights, s.window_started_at = [], {}, None
-        return await self.run_pipeline(session_id, msgs, weights, source="vote")
+        return await self.stack_chats(session_id, msgs, weights)
+
+    async def stack_chats(self, session_id: str, messages: list[ChatMessage],
+                          weights: dict[int, float] | None = None) -> PipelineResult:
+        """검열·데이터 확인을 거친 채팅의 의도를 스택에 쌓기만 한다 (발동은 decision_loop 가 담당)."""
+        t0 = time.perf_counter()
+        request_id = uuid.uuid4().hex[:12]
+        s = self.session(session_id)
+        lat: dict[str, float] = {}
+        log_rec: dict[str, Any] = {"request_id": request_id, "session_id": session_id, "source": "vote",
+                                   "input_messages": len(messages), "game_state": s.game_state.model_dump()}
+        self.counters["runs"] += 1
+        self.counters["messages"] += len(messages)
+        try:
+            mod_summary, batch = await self._moderate_and_validate(session_id, messages, weights, s.game_state,
+                                                                   lat, log_rec)
+            if not batch.ok:
+                return self._finish(log_rec, t0, lat, PipelineResult(
+                    request_id=request_id, session_id=session_id, event=None, status="no_event",
+                    detail=batch.reason, moderation=mod_summary, validation=batch.summary()))
+            for t in batch.tallies:
+                st = s.stacks.setdefault(t.intent, IntentStack())
+                st.votes += t.votes
+                st.voters.update(t.voter_ids)
+                for text in t.samples:
+                    if len(st.samples) < 5 and text not in st.samples:
+                        st.samples.append(text)
+            if messages and s.stack_first_ts is None:
+                s.stack_first_ts = min(m.ts for m in messages)
+            log_rec["stacks"] = self.stack_summary(s)
+            return self._finish(log_rec, t0, lat, PipelineResult(
+                request_id=request_id, session_id=session_id, event=None, status="stacked",
+                detail="다음 결정 주기에 반영", moderation=mod_summary, validation=batch.summary()))
+        except Exception as e:
+            log.exception("stack error")
+            self.counters["errors"] += 1
+            return self._finish(log_rec, t0, lat, PipelineResult(
+                request_id=request_id, session_id=session_id, event=None, status="error",
+                detail=f"{type(e).__name__}: {e}"))
+
+    @staticmethod
+    def stack_summary(s: SessionState) -> dict[str, float]:
+        return {i.value: round(st.votes, 2) for i, st in sorted(s.stacks.items(), key=lambda kv: -kv[1].votes)}
+
+    # ------------------------------------------------------------------ 결정 주기 (스택 -> 이벤트)
+    async def decide(self, session_id: str) -> PipelineResult | None:
+        """스택이 가장 높은 의도 하나를 발동하고 스택을 비운다. 스택이 없으면 None."""
+        s = self.session(session_id)
+        if not s.stacks:
+            return None
+        stacks, first_ts = s.stacks, s.stack_first_ts
+        s.stacks, s.stack_first_ts = {}, None
+
+        total = sum(st.votes for st in stacks.values())
+        all_voters = set().union(*(st.voters for st in stacks.values()))
+        ranked = sorted(stacks.items(), key=lambda kv: (-kv[1].votes, -len(kv[1].voters), kv[0].value))
+        intent, top = ranked[0]
+        # 이벤트 엔진에는 1위 의도만 넘겨서 반드시 그 이벤트가 나오게 한다 (득표율은 전체 기준)
+        batch = ValidatedBatch(
+            ok=True, total_votes=total, total_voters=len(all_voters), game_state=s.game_state,
+            tallies=[IntentTally(intent=intent, votes=top.votes, voters=len(top.voters),
+                                 share=top.votes / total if total else 0, samples=top.samples)])
+
+        t0 = time.perf_counter()
+        request_id = uuid.uuid4().hex[:12]
+        lat: dict[str, float] = {}
+        log_rec: dict[str, Any] = {"request_id": request_id, "session_id": session_id, "source": "decision",
+                                   "stacks": {i.value: round(st.votes, 2) for i, st in ranked},
+                                   "game_state": s.game_state.model_dump()}
+        try:
+            return await self._decide_and_publish(s, batch, "vote", None, request_id, t0, lat, log_rec, {},
+                                                  first_ts)
+        except Exception as e:
+            log.exception("decision error")
+            self.counters["errors"] += 1
+            return self._finish(log_rec, t0, lat, PipelineResult(
+                request_id=request_id, session_id=session_id, event=None, status="error",
+                detail=f"{type(e).__name__}: {e}"))
+
+    async def decision_loop(self) -> None:
+        """EVENT_DECISION_SEC 마다 모든 세션의 스택을 검사해 1위 이벤트를 발동."""
+        while True:
+            await asyncio.sleep(settings.event_decision_sec)
+            for sid in list(self.sessions):
+                try:
+                    await self.decide(sid)
+                except Exception:
+                    log.exception("decision failed for %s", sid)
 
     async def window_loop(self) -> None:
         """첫 채팅 도착 후 window_sec 가 지나면 해당 세션 윈도우를 마감·처리 (어떤 채팅도 window_sec 이상 대기하지 않음)."""
@@ -146,7 +241,7 @@ class Orchestrator:
             # 1시간 이상 비활성 세션 정리
             now = time.time()
             for sid, s in list(self.sessions.items()):
-                if now - s.last_seen > 3600 and not s.buffer:
+                if now - s.last_seen > 3600 and not s.buffer and not s.stacks:
                     del self.sessions[sid]
 
     async def _safe_flush(self, sid: str) -> None:
@@ -158,10 +253,13 @@ class Orchestrator:
     def start(self) -> None:
         if self._loop_task is None or self._loop_task.done():
             self._loop_task = asyncio.create_task(self.window_loop())
+        if self._decision_task is None or self._decision_task.done():
+            self._decision_task = asyncio.create_task(self.decision_loop())
 
     async def stop(self) -> None:
-        if self._loop_task:
-            self._loop_task.cancel()
+        for task in (self._loop_task, self._decision_task):
+            if task:
+                task.cancel()
         if isinstance(self.moderation, RemoteModerationAgent):
             await self.moderation.close()
 
@@ -184,58 +282,69 @@ class Orchestrator:
         self.counters["messages"] += len(messages)
 
         try:
-            # 1) 검열 에이전트
-            t = time.perf_counter()
-            mod = await self.moderation.moderate(messages, weights, session_id=session_id)
-            lat["moderation"] = round((time.perf_counter() - t) * 1000, 2)
-            self.counters["blocked_messages"] += sum(mod.rejected_counts.get(k, 0)
-                                                     for k in ("ABUSE", "SPAM", "BLOCKED"))
-            mod_summary = {"total": mod.total, "accepted": len(mod.accepted), "rejected": mod.rejected_counts,
-                           "llm_used": mod.llm_used}
-
-            # 2) 데이터 확인
-            t = time.perf_counter()
-            batch = validate_batch(mod, gs)
-            lat["validation"] = round((time.perf_counter() - t) * 1000, 2)
-            log_rec.update(moderation=mod_summary, validation=batch.summary())
-
+            mod_summary, batch = await self._moderate_and_validate(session_id, messages, weights, gs, lat, log_rec)
             if not batch.ok:
                 return self._finish(log_rec, t0, lat, PipelineResult(
                     request_id=request_id, session_id=session_id, event=None, status="no_event",
                     detail=batch.reason, moderation=mod_summary, validation=batch.summary()))
-
-            # 3) 쿨다운 / 개입 예산 (LLM 호출 전에 검사해 비용 절약)
-            throttle = self._throttle_reason(s, batch.top.intent.value if batch.top else "", source)
-            if throttle:
-                self.counters["throttled"] += 1
-                return self._finish(log_rec, t0, lat, PipelineResult(
-                    request_id=request_id, session_id=session_id, event=None, status="throttled",
-                    detail=throttle, moderation=mod_summary, validation=batch.summary()))
-
-            # 4) Gemini 이벤트 생성 + 클램핑
-            t = time.perf_counter()
-            event, meta = await self.engine.generate(batch, source=source,
-                                                     donor_text=donor.text if donor else "")
-            lat["llm"] = round((time.perf_counter() - t) * 1000, 2)
-            log_rec["llm"] = meta
-            if donor:
-                event.donor = donor.nickname or anonymize(donor.user_id)
-                event.donation_amount = donor.amount
-
-            # 5) 이벤트 큐 적재 + 대기 중인 게임 클라이언트 깨우기
-            await self._publish(s, event, request_id)
-            if messages:
-                earliest = min(m.ts for m in messages)
-                self.chat_to_event_ms.append((time.time() - earliest) * 1000)
-            return self._finish(log_rec, t0, lat, PipelineResult(
-                request_id=request_id, session_id=session_id, event=event, status="event",
-                moderation=mod_summary, validation=batch.summary()))
+            earliest = min(m.ts for m in messages) if messages else None
+            return await self._decide_and_publish(s, batch, source, donor, request_id, t0, lat, log_rec,
+                                                  mod_summary, earliest)
         except Exception as e:
             log.exception("pipeline error")
             self.counters["errors"] += 1
             return self._finish(log_rec, t0, lat, PipelineResult(
                 request_id=request_id, session_id=session_id, event=None, status="error",
                 detail=f"{type(e).__name__}: {e}"))
+
+    async def _moderate_and_validate(self, session_id: str, messages: list[ChatMessage],
+                                     weights: dict[int, float] | None, gs: GameState,
+                                     lat: dict[str, float],
+                                     log_rec: dict[str, Any]) -> tuple[dict[str, Any], ValidatedBatch]:
+        # 1) 검열 에이전트
+        t = time.perf_counter()
+        mod = await self.moderation.moderate(messages, weights, session_id=session_id)
+        lat["moderation"] = round((time.perf_counter() - t) * 1000, 2)
+        self.counters["blocked_messages"] += sum(mod.rejected_counts.get(k, 0)
+                                                 for k in ("ABUSE", "SPAM", "BLOCKED"))
+        mod_summary = {"total": mod.total, "accepted": len(mod.accepted), "rejected": mod.rejected_counts,
+                       "llm_used": mod.llm_used}
+
+        # 2) 데이터 확인 (의도별 득표 집계)
+        t = time.perf_counter()
+        batch = validate_batch(mod, gs)
+        lat["validation"] = round((time.perf_counter() - t) * 1000, 2)
+        log_rec.update(moderation=mod_summary, validation=batch.summary())
+        return mod_summary, batch
+
+    async def _decide_and_publish(self, s: SessionState, batch: ValidatedBatch, source: str,
+                                  donor: Donation | None, request_id: str, t0: float, lat: dict[str, float],
+                                  log_rec: dict[str, Any], mod_summary: dict[str, Any],
+                                  earliest_ts: float | None) -> PipelineResult:
+        # 3) 쿨다운 / 개입 예산 (LLM 호출 전에 검사해 비용 절약)
+        throttle = self._throttle_reason(s, batch.top.intent.value if batch.top else "", source)
+        if throttle:
+            self.counters["throttled"] += 1
+            return self._finish(log_rec, t0, lat, PipelineResult(
+                request_id=request_id, session_id=s.session_id, event=None, status="throttled",
+                detail=throttle, moderation=mod_summary, validation=batch.summary()))
+
+        # 4) Gemini 이벤트 생성 + 클램핑
+        t = time.perf_counter()
+        event, meta = await self.engine.generate(batch, source=source, donor_text=donor.text if donor else "")
+        lat["llm"] = round((time.perf_counter() - t) * 1000, 2)
+        log_rec["llm"] = meta
+        if donor:
+            event.donor = donor.nickname or anonymize(donor.user_id)
+            event.donation_amount = donor.amount
+
+        # 5) 이벤트 큐 적재 + 대기 중인 게임 클라이언트 깨우기
+        await self._publish(s, event, request_id)
+        if earliest_ts is not None:
+            self.chat_to_event_ms.append((time.time() - earliest_ts) * 1000)
+        return self._finish(log_rec, t0, lat, PipelineResult(
+            request_id=request_id, session_id=s.session_id, event=event, status="event",
+            moderation=mod_summary, validation=batch.summary()))
 
     def _throttle_reason(self, s: SessionState, intent: str, source: str) -> str:
         now = time.time()
@@ -333,6 +442,7 @@ class Orchestrator:
             "schema_compliance": round(1 - eng["schema_violations"] / eng["llm_responses"], 4)
             if eng["llm_responses"] else None,
             "moderation": mod_stats,
-            "sessions": {sid: {"buffered": len(s.buffer), "events": s.seq, "ingested": s.ingested}
+            "sessions": {sid: {"buffered": len(s.buffer), "events": s.seq, "ingested": s.ingested,
+                               "stacks": self.stack_summary(s)}
                          for sid, s in self.sessions.items()},
         }

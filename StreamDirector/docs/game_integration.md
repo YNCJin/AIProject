@@ -90,7 +90,7 @@ await call("end_play_session", { session_id, status: "dead", final_wave: wave, s
 | `duration_sec` | 지속형 효과 시간 (해당 없으면 0) |
 | `variant` | 세부 종류 |
 | `overlay_text` | 방송 오버레이 표시 문구 (≤30자) |
-| `source` | `vote`(채팅 투표) · `donation`(고액 후원 즉시 발동) · `fallback`(LLM 장애 시 규칙 기반) |
+| `source` | `vote`(채팅 스택 1위, 30초 주기) · `donation`(후원 즉시 발동) · `fallback`(LLM 장애 시 규칙 기반) |
 | `supporters`, `vote_share` | 참여 인원, 1위 의도 득표율 |
 | `donor` | 후원 발동 시 후원자 닉네임 |
 

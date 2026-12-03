@@ -14,4 +14,5 @@ os.environ.update({
     "GEMINI_DAILY_LIMIT": "0",
     "EVENT_COOLDOWN_SEC": "8",
     "CHAT_WINDOW_SEC": "0.3",
+    "EVENT_DECISION_SEC": "1",
 })
