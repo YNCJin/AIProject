@@ -280,7 +280,7 @@ export class Game extends Scene
         }
 
         this.updateMovement();
-        this.enemies.update(delta, now);
+        this.enemies.update(delta, now, this.experience.level);
         this.bosses.update(now);
         this.hazards.update(now);
         this.weapons.forEach((weapon) => weapon.update(now, delta));

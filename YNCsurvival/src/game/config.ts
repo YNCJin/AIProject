@@ -66,6 +66,18 @@ export function spawnIntervalMs (elapsedMs: number): number
     return keys[keys.length - 1].intervalMs;
 }
 
+//  플레이어 레벨 보너스: 5레벨마다 적이 5마리당 1마리꼴(+20%)로 더 생성된다 (누적: Lv.5 +20%, Lv.10 +40%, Lv.15 +60% ...)
+//  생성 간격을 이 배율로 나눠서 적용 (최대 마릿수 BEASTS.maxCount 는 그대로)
+export const LEVEL_SPAWN_BONUS = {
+    everyLevels: 5,
+    extraPerStep: 0.2,
+};
+
+export function levelSpawnMultiplier (level: number): number
+{
+    return 1 + Math.floor(level / LEVEL_SPAWN_BONUS.everyLevels) * LEVEL_SPAWN_BONUS.extraPerStep;
+}
+
 //  중간 보스: 밀랍 순례자 - 느리지만 매우 단단하고, 머리 위 심지에서 느린 밀랍 탄환을 쏴서 맞으면 둔화
 export const PILGRIM = {
     hp: 800,

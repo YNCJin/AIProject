@@ -1,6 +1,6 @@
 import { artScale, SCREEN } from '../display';
 import { BEAST_EYE_OFFSET } from '../art/Textures';
-import { BEASTS, beastHp, DEPTH, EARLY_GAME, SPAWN, spawnIntervalMs } from '../config';
+import { BEASTS, beastHp, DEPTH, EARLY_GAME, levelSpawnMultiplier, SPAWN, spawnIntervalMs } from '../config';
 import { Player } from '../entities/Player';
 import { pointAroundPlayer } from '../utils/spawn';
 
@@ -42,11 +42,12 @@ export class EnemySpawner
         scene.physics.add.collider(this.group, this.group);
     }
 
-    update (delta: number, elapsedMs: number)
+    //  playerLevel: 5레벨마다 생성량이 늘어남 (config.ts LEVEL_SPAWN_BONUS)
+    update (delta: number, elapsedMs: number, playerLevel = 1)
     {
         if (this.spawning)
         {
-            this.updateSpawn(delta, elapsedMs);
+            this.updateSpawn(delta, elapsedMs, playerLevel);
         }
 
         const { width, height } = SCREEN;
@@ -81,9 +82,9 @@ export class EnemySpawner
         }
     }
 
-    private updateSpawn (delta: number, elapsedMs: number)
+    private updateSpawn (delta: number, elapsedMs: number, playerLevel: number)
     {
-        const interval = spawnIntervalMs(elapsedMs);
+        const interval = spawnIntervalMs(elapsedMs) / levelSpawnMultiplier(playerLevel);
 
         this.spawnAccMs += delta;
         while (this.spawnAccMs >= interval)
