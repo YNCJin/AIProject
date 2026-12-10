@@ -62,6 +62,9 @@ class Settings:
     cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "*"))
     # MCP 에 접속을 허용할 게임 배포 주소 (localhost 는 항상 허용). 다른 사이트가 내 PC 서버를 호출하는 것은 계속 차단
     game_origins: str = field(default_factory=lambda: _env("GAME_ORIGINS", "https://yncjin.github.io"))
+    # 다른 컴퓨터에서 터널(scripts/share_link.py)로 접속할 때 필요한 비밀 키. 비워 두면 노트북 밖 접속은 받지 않는다
+    # (같은 PC 의 localhost 접속은 키 없이 허용)
+    access_key: str = field(default_factory=lambda: _env("ACCESS_KEY", ""))
     db_path: Path = field(default_factory=lambda: Path(_env("DB_PATH", str(ROOT_DIR / "data" / "streamdirector.db"))))
     log_dir: Path = field(default_factory=lambda: Path(_env("LOG_DIR", str(ROOT_DIR / "logs"))))
     max_save_bytes: int = field(default_factory=lambda: _env_int("MAX_SAVE_BYTES", 256 * 1024))

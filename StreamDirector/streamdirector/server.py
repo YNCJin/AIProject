@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import logging
 import time
 from dataclasses import dataclass, field
@@ -314,6 +315,61 @@ async def _start_chzzk_after_login(state: AppState) -> None:
     state.chzzk.start()
 
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
+
+
+def _host_without_port(host: str) -> str:
+    if host.startswith("["):
+        return host.split("]")[0] + "]"
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+class AccessKeyMiddleware:
+    """노트북 밖(터널, 다른 컴퓨터)에서 온 요청은 ACCESS_KEY 가 있어야 통과시킨다.
+
+    - 같은 PC 에서 localhost 로 직접 온 요청은 키 없이 허용 (기존 사용법 그대로)
+    - 터널을 거친 요청(Cloudflare 헤더가 있거나 Host 가 localhost 가 아님)은 키 필요:
+      HTTP 는 Authorization: Bearer <키>, WebSocket 은 ?key=<키>
+    - 치지직 계정 연동(/chzzk/*)은 노트북에서만 (남이 자기 계정으로 바꿔치기하지 못하게)
+    - ACCESS_KEY 가 비어 있으면 노트북 밖 요청은 전부 거절
+    """
+
+    def __init__(self, app, key: str):
+        self.app = app
+        self.key = key.encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        headers = dict(scope.get("headers") or [])
+        host = _host_without_port(headers.get(b"host", b"").decode("latin-1").lower())
+        remote = b"cf-connecting-ip" in headers or host not in LOCAL_HOSTS
+        if not remote or (scope["type"] == "http" and scope.get("method") == "OPTIONS"):
+            return await self.app(scope, receive, send)   # 같은 PC, 또는 CORS 사전 요청(키를 실을 수 없음)
+
+        if scope["path"].startswith("/chzzk/"):
+            return await self._deny(scope, receive, send, 403, "치지직 계정 연동은 서버가 켜진 PC 에서만 할 수 있습니다")
+        if not self.key or not self._has_key(scope, headers):
+            return await self._deny(scope, receive, send, 401, "접속 키가 필요합니다")
+        return await self.app(scope, receive, send)
+
+    def _has_key(self, scope, headers) -> bool:
+        auth = headers.get(b"authorization", b"")
+        if auth.lower().startswith(b"bearer ") and hmac.compare_digest(auth[7:].strip(), self.key):
+            return True
+        from urllib.parse import parse_qs
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        return any(hmac.compare_digest(v.encode(), self.key) for v in query.get("key", []))
+
+    @staticmethod
+    async def _deny(scope, receive, send, status: int, message: str) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 4000 + status})
+            return
+        body = JSONResponse({"error": message}, status_code=status)
+        await body(scope, receive, send)
+
+
 class PrivateNetworkAccessMiddleware:
     """사설망 접근 사전 요청(preflight)에 Access-Control-Allow-Private-Network 헤더를 붙인다."""
 
@@ -335,7 +391,11 @@ class PrivateNetworkAccessMiddleware:
 
 def _transport_security() -> TransportSecuritySettings | None:
     """MCP SDK 는 localhost 서버면 localhost Origin 만 허용한다 (DNS 리바인딩 방지).
-    GitHub Pages 에 배포된 게임도 접속할 수 있도록 GAME_ORIGINS 를 허용 목록에 더한다."""
+    GitHub Pages 에 배포된 게임도 접속할 수 있도록 GAME_ORIGINS 를 허용 목록에 더한다.
+    ACCESS_KEY 를 쓰면 터널 주소(매번 바뀜)로도 들어와야 하므로 Host 검사는 끄고,
+    대신 AccessKeyMiddleware 가 localhost 가 아닌 모든 요청에 키를 요구한다 (리바인딩 공격은 키를 모름)."""
+    if settings.access_key:
+        return TransportSecuritySettings(enable_dns_rebinding_protection=False)
     if settings.host not in ("127.0.0.1", "localhost", "::1"):
         return None
     extra = [o.strip().rstrip("/") for o in settings.game_origins.split(",") if o.strip()]
@@ -370,6 +430,8 @@ def build_app(state: AppState | None = None, collectors: bool | None = None) -> 
     app.router.lifespan_context = lifespan
     app.router.routes.append(WebSocketRoute("/ws", state.overlay.endpoint))
     origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+    # 키 검사는 CORS 안쪽에 둬서 거절 응답에도 CORS 헤더가 붙게 한다 (브라우저가 401 을 볼 수 있도록)
+    app.add_middleware(AccessKeyMiddleware, key=settings.access_key)
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
                        allow_headers=["*"], expose_headers=["Mcp-Session-Id", "Mcp-Protocol-Version"])
     # GitHub Pages(https) 에 배포된 게임이 내 PC 의 localhost 서버에 접속할 수 있도록 (Chrome Private Network Access)

@@ -10,3 +10,5 @@ __pycache__/
 /data/
 /logs/
 /models/
+# scripts/share_link.py 가 받아 두는 cloudflared.exe
+/tools/

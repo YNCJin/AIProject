@@ -4,8 +4,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 //  StreamDirector AI 서버(MCP)와 통신한다.
 //  - 판 시작/종료, 게임 상태 전송, AI 이벤트 수신(롱폴링), 플레이 기록, 세이브
 //  - 서버가 꺼져 있어도 게임은 그대로 진행되고, 켜지면 자동으로 다시 연결된다
-//  주소는 .env.local 에 VITE_STREAMDIRECTOR_MCP=http://... 로 바꿀 수 있음
-export const STREAMDIRECTOR_MCP_URL: string = import.meta.env.VITE_STREAMDIRECTOR_MCP ?? 'http://localhost:8765/mcp';
+//  주소와 접속 키는 net/serverAddress.ts 참고 (다른 컴퓨터에서는 링크의 ?server=...&key=...)
+import { ACCESS_KEY, STREAMDIRECTOR_MCP_URL } from './serverAddress';
 
 const RETRY_MS = 5000;
 const POLL_WAIT_MS = 5000;
@@ -95,7 +95,9 @@ export class StreamDirectorClient
             try
             {
                 const client = new Client({ name: 'last-lantern', version: '1.0.0' });
-                await client.connect(new StreamableHTTPClientTransport(new URL(this.url)));
+                //  터널로 접속할 때는 비밀 키를 헤더로 보낸다 (같은 PC 의 localhost 는 키 없이 허용됨)
+                const requestInit = ACCESS_KEY ? { headers: { Authorization: `Bearer ${ACCESS_KEY}` } } : undefined;
+                await client.connect(new StreamableHTTPClientTransport(new URL(this.url), { requestInit }));
                 this.client = client;
                 this.setConnected(true);
                 return client;

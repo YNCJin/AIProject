@@ -1,4 +1,5 @@
-import { ChatClient, ChatMessage, CycleNotice, DonationMessage, EventNotice, MIDDLEWARE_WS_URL } from '../net/ChatClient';
+import { ChatClient, ChatMessage, CycleNotice, DonationMessage, EventNotice } from '../net/ChatClient';
+import { CHAT_WS_URL } from '../net/serverAddress';
 
 //  화면 오른쪽 방송 채팅창 (index.html 의 #chat-panel 을 채운다)
 //  - AI 서버(StreamDirector)의 채팅 WebSocket 으로 치지직 채팅 / 후원 / AI 이벤트 알림을 받아 표시
@@ -140,7 +141,7 @@ class ChatPanel
 
     private connect ()
     {
-        this.client = new ChatClient(MIDDLEWARE_WS_URL, {
+        this.client = new ChatClient(CHAT_WS_URL, {
             onChat: (message) => this.chat(message),
             //  후원은 표시만 한다. 나방 여왕 소환은 AI 서버가 spawn_boss 이벤트로 보내면 systems/AudienceEvents.ts 가 처리
             onDonation: (message) => this.donation(message),

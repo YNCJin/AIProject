@@ -10,7 +10,8 @@ from streamdirector.server import build_app
 
 def test_overlay_ws_relays_chat_filters_abuse_and_sends_events():
     app, state = build_app(collectors=False)
-    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+    # 웹소켓은 base_url 을 무시하고 testserver 로 붙으므로 같은 PC(localhost) 주소를 직접 지정
+    with TestClient(app) as client, client.websocket_connect("ws://localhost/ws") as ws:
         orch = state.orch
         client.portal.call(lambda: orch.ingest_chat("active", [ChatMessage(user_id="a", nickname="시청자", text="보스 소환해줘")]))
         start = ws.receive_json()       # 첫 채팅 앞에 '게임 반영 시작' 구분선

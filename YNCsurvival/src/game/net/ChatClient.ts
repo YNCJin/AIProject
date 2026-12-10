@@ -1,6 +1,5 @@
 //  채팅 서버와 WebSocket으로 연결해서 화면에 띄울 메시지를 받는다
-//  StreamDirector AI 서버의 채팅 오버레이 (ws://localhost:8765/ws), 주소는 .env.local 의 VITE_MIDDLEWARE_WS 로 변경 가능
-export const MIDDLEWARE_WS_URL: string = import.meta.env.VITE_MIDDLEWARE_WS ?? 'ws://localhost:8765/ws';
+//  StreamDirector AI 서버의 채팅 오버레이 (주소는 net/serverAddress.ts 참고)
 
 const RECONNECT_DELAY_MS = 3000;
 
