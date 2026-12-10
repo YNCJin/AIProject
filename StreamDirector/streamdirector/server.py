@@ -233,7 +233,8 @@ def create_server(state: AppState) -> MCPServer:
     async def ingest_chat(session_id: str, messages: list[ChatMessage]) -> dict[str, Any]:
         return {"queued": orch.ingest_chat(session_id, messages)}
 
-    @mcp.tool(description="후원 입력. 메시지가 있으면 금액과 상관없이 즉시 발동 (쿨다운 무시), 없으면 표시만.")
+    @mcp.tool(description="후원 입력. 금액과 상관없이 즉시 발동 (쿨다운 무시). 요청 메시지면 그 요청, "
+                          "메시지가 없거나 요청이 아니면 후원 전용 보스(재의 나방 여왕), 욕설·광고면 이벤트 없음.")
     async def ingest_donation(session_id: str, donation: Donation) -> dict[str, Any]:
         return await orch.ingest_donation(session_id, donation)
 

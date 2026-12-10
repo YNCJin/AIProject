@@ -73,3 +73,19 @@ async def test_cycle_markers_and_reflected_chat_log():
     orch.ingest_chat("s", [chat("e", "안녕하세요")])
     assert await orch.decide("s") is None
     assert notices[-1][1]["phase"] == "end" and notices[-1][1]["status"] == "none"
+
+
+async def test_donation_without_request_summons_donation_boss():
+    orch = Orchestrator()
+    # 메시지 없음 / 요청이 아닌 메시지 -> 후원 전용 보스 (금액은 게임이 강도 계산에 사용)
+    for text in ["", "항상 응원해요"]:
+        r = await orch.ingest_donation("s", Donation(user_id=f"d{text}", nickname="후원자", amount=1000, text=text))
+        ev = r["result"]["event"]
+        assert r["mode"] == "instant" and ev["event_type"] == "spawn_boss"
+        assert ev["source"] == "donation" and ev["donation_amount"] == 1000 and ev["donor"] == "후원자"
+    # 요청이 담긴 메시지는 그 요청대로
+    heal = await orch.ingest_donation("s", Donation(user_id="h", nickname="h", amount=1000, text="힐 줘"))
+    assert heal["result"]["event"]["event_type"] == "heal_player"
+    # 욕설 후원은 보스도 이벤트도 없음
+    bad = await orch.ingest_donation("s", Donation(user_id="b", nickname="b", amount=1000, text="시발 노잼"))
+    assert bad["result"]["status"] == "no_event"

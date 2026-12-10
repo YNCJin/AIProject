@@ -34,7 +34,7 @@ async def test_full_game_flow_over_mcp():
         r = (await c.call_tool("process_chat_batch", {"session_id": sid, "messages": msgs[:3]})).structured_content
         assert r["status"] == "throttled"
 
-        # 후원 = 금액과 상관없이 쿨다운 무시 즉시 발동, 메시지 없으면 표시만
+        # 후원 = 금액과 상관없이 쿨다운 무시 즉시 발동, 메시지가 없으면 후원 전용 보스
         big = (await c.call_tool("ingest_donation", {"session_id": sid, "donation": {
             "user_id": "rich", "nickname": "큰손", "amount": 10000, "text": "보스 소환해줘"}})).structured_content
         assert big["mode"] == "instant" and big["result"]["event"]["donor"] == "큰손"
@@ -43,7 +43,8 @@ async def test_full_game_flow_over_mcp():
         assert small["mode"] == "instant" and small["result"]["status"] == "event"
         silent = (await c.call_tool("ingest_donation", {"session_id": sid, "donation": {
             "user_id": "q", "amount": 1000, "text": ""}})).structured_content
-        assert silent == {"mode": "display_only"}
+        assert silent["mode"] == "instant" and silent["result"]["event"]["event_type"] == "spawn_boss"
+        assert silent["result"]["event"]["donation_amount"] == 1000
 
         # 욕설 후원은 이벤트 없음
         bad = (await c.call_tool("ingest_donation", {"session_id": sid, "donation": {

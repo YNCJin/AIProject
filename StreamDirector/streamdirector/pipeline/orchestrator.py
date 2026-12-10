@@ -4,7 +4,10 @@
       -> 반영 주기(첫 채팅부터 EVENT_DECISION_SEC=30초) 끝에 스택이 가장 높은 의도 하나
       -> 쿨다운/예산 -> [Gemini 이벤트 엔진] -> 이벤트 큐 -> 게임(MCP)
       반영 주기의 시작/끝은 채팅 오버레이(/ws)에 "cycle" 메시지로 알려 화면에 구분선을 띄운다
-후원: 메시지가 있으면 스택을 거치지 않고 즉시 [검열] -> [데이터 확인] -> 이벤트 발동 (쿨다운 무시)
+후원: 스택을 거치지 않고 즉시 발동 (쿨다운 무시)
+      - 요청이 담긴 메시지("힐 줘" 등) -> [검열] -> [데이터 확인] -> 그 요청 이벤트
+      - 메시지가 없거나 요청이 아닌 메시지("응원해요") -> 후원 전용 보스(재의 나방 여왕), 강도는 게임이 후원 금액으로 계산
+      - 욕설·광고 메시지 -> 이벤트 없음
 모든 실행 결과는 logs/ai_results.jsonl, 반영 주기마다 어떤 채팅이 반영됐는지는 logs/reflected_chats.jsonl (DB 저장 없음).
 """
 
@@ -128,17 +131,46 @@ class Orchestrator:
         return len(accepted)
 
     async def ingest_donation(self, session_id: str, donation: Donation) -> dict[str, Any]:
-        """후원은 스택을 거치지 않고 금액과 상관없이 즉시 발동 (메시지가 없으면 화면 표시만)."""
+        """후원은 스택을 거치지 않고 금액과 상관없이 즉시 발동.
+        요청이 담긴 메시지면 그 요청, 메시지가 없거나 요청이 아니면 후원 전용 보스, 욕설·광고면 이벤트 없음."""
         session_id = self.resolve(session_id)
         self.session(session_id)
         self._notify_chat("donation", donation)
         if not donation.text.strip():
-            return {"mode": "display_only"}
+            result = await self._donation_boss(session_id, donation, "메시지 없는 후원")
+            return {"mode": "instant", "result": result.model_dump()}
         msg = ChatMessage(user_id=donation.user_id, nickname=donation.nickname, text=donation.text,
                           ts=donation.ts, platform="donation")
         weight = min(1.0 + donation.amount / max(1, settings.donation_vote_unit), 20.0)
         result = await self.run_pipeline(session_id, [msg], {0: weight}, source="donation", donor=donation)
+        rejected = result.moderation.get("rejected", {}) if result.moderation else {}
+        blocked = any(rejected.get(k, 0) for k in ("ABUSE", "SPAM", "BLOCKED"))
+        if result.status == "no_event" and not blocked:
+            result = await self._donation_boss(session_id, donation, "요청이 없는 후원 메시지")
         return {"mode": "instant", "result": result.model_dump()}
+
+    async def _donation_boss(self, session_id: str, donation: Donation, why: str) -> PipelineResult:
+        """요청 없는 후원 -> 후원 전용 보스(재의 나방 여왕). 체력·피해·경험치는 게임이 후원 금액(1,000치즈 단위)으로 계산."""
+        t0 = time.perf_counter()
+        request_id = uuid.uuid4().hex[:12]
+        s = self.session(session_id)
+        lat: dict[str, float] = {}
+        log_rec: dict[str, Any] = {"request_id": request_id, "session_id": session_id, "source": "donation",
+                                   "input_messages": 1 if donation.text.strip() else 0,
+                                   "donation": {"user": anonymize(donation.user_id), "amount": donation.amount,
+                                                "text": donation.text},
+                                   "game_state": s.game_state.model_dump()}
+        throttle = self._throttle_reason(s, Intent.SPAWN_BOSS.value, "donation")
+        if throttle:
+            self.counters["throttled"] += 1
+            return self._finish(log_rec, t0, lat, PipelineResult(
+                request_id=request_id, session_id=session_id, event=None, status="throttled", detail=throttle))
+        event = GameEvent(event_type=EventType.SPAWN_BOSS, intensity=3, count=1, overlay_text="후원의 불씨에 이끌려 나방 여왕이 나타났다!",
+                          reason=f"후원 전용 보스 ({why})", source="donation",
+                          donor=donation.nickname or anonymize(donation.user_id), donation_amount=donation.amount)
+        await self._publish(s, event, request_id)
+        return self._finish(log_rec, t0, lat, PipelineResult(
+            request_id=request_id, session_id=session_id, event=event, status="event", detail=why))
 
     # ------------------------------------------------------------------ 윈도우 처리 (채팅 -> 스택)
     async def flush_window(self, session_id: str) -> PipelineResult | None:

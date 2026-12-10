@@ -4,6 +4,8 @@ import { Player } from '../entities/Player';
 
 type Sprite = Phaser.Physics.Arcade.Sprite;
 
+const MAX_BURST_GEMS = 40;     //  보스가 한 번에 쏟아내는 불씨 최대 개수 (풀이 넘치지 않게)
+
 //  경험치 불씨 드롭 / 흡수 / 레벨 계산 (텍스처 키는 gem / gemBig)
 //  불씨는 어둠 위에 그려져서 빛 밖에서도 반짝인다
 export class Experience
@@ -43,11 +45,15 @@ export class Experience
     }
 
     //  나방 여왕 처치 시: 날개에서 불씨가 쏟아짐 (경험치 1짜리 count 개를 주변에 흩뿌림)
-    burst (x: number, y: number, count: number)
+    //  totalXp: 쏟아질 경험치 합계. 불씨는 최대 MAX_BURST_GEMS 개로 나눠 담는다 (많을수록 한 개의 값이 커짐)
+    burst (x: number, y: number, totalXp: number)
     {
+        const count = Math.min(MAX_BURST_GEMS, totalXp);
         for (let i = 0; i < count; i++)
         {
-            const gem = this.dropGem(x, y, 1);
+            //  합계가 정확히 totalXp 가 되도록 나머지는 앞쪽 불씨에 1씩 더 담는다
+            const value = Math.floor(totalXp / count) + (i < totalXp % count ? 1 : 0);
+            const gem = this.dropGem(x, y, value);
             if (!gem)
             {
                 return;

@@ -109,13 +109,28 @@ export const MOTH = {
     dashTelegraphMs: 700,
     dashSpeed: 650,
     dashMs: 1000,
-    dropEmbers: 30,         //  처치 시 불씨(경험치 1) 30개 = 일반 몬스터 30마리 분량
     maxAlive: 2,
-    hpPerWon: 1 / 20_000,   //  후원 2만 원마다 체력 +100%
+    //  후원 금액은 1,000치즈를 한 단위로 계산한다. 위의 hp / contactDamage 와 아래 xp 가 1,000치즈 후원 기준값
+    donationUnit: 1000,
+    xp: 30,                 //  처치 경험치 (불씨 30 = 일반 몬스터 30마리 분량)
+    hpPerUnit: 0.2,         //  1,000치즈 늘 때마다 체력 +20% (16,000치즈에 최대 4배)
     hpMultMax: 4,
-    damagePerWon: 1 / 40_000,   //  후원 4만 원마다 피해 +100%
+    damagePerUnit: 0.1,     //  1,000치즈 늘 때마다 피해 +10% (16,000치즈에 최대 2.5배)
     damageMultMax: 2.5,
 };
+
+//  후원 금액 -> 나방 여왕 능력치. 처치 경험치는 체력 배율만큼 늘어난다 (강할수록 보상도 큼)
+export function mothStats (donation: number): { hp: number; contactDamage: number; xp: number }
+{
+    const extraUnits = Math.max(0, donation / MOTH.donationUnit - 1);
+    const hpMult = Math.min(MOTH.hpMultMax, 1 + extraUnits * MOTH.hpPerUnit);
+    const damageMult = Math.min(MOTH.damageMultMax, 1 + extraUnits * MOTH.damagePerUnit);
+    return {
+        hp: Math.round(MOTH.hp * hpMult),
+        contactDamage: Math.round(MOTH.contactDamage * damageMult),
+        xp: Math.round(MOTH.xp * hpMult),
+    };
+}
 
 //  최종 보스: 긴 밤 (일식) - 하늘에 떠서 전장 전체를 지배, 3페이즈
 export const FINAL = {

@@ -1,5 +1,5 @@
 import { ART_SCALE, artScale } from '../display';
-import { DEPTH, MOTH } from '../config';
+import { DEPTH, MOTH, mothStats } from '../config';
 import { Boss, BossContext } from './Boss';
 
 type Mode = 'chase' | 'telegraph' | 'dash';
@@ -7,7 +7,7 @@ type Mode = 'chase' | 'telegraph' | 'dash';
 //  중간 보스 2: 재의 나방 여왕 (후원 전용)
 //  - 날개에서 재 가루를 흩뿌려 등불의 빛 범위를 잠시 좁힌다
 //  - 주기적으로 등불을 향해 일직선으로 돌진 (돌진 경로를 먼저 회색으로 예고)
-//  - 후원 금액이 높을수록 체력과 피해량 증가, 처치 시 일반 몬스터 30마리 분량의 불씨를 쏟아냄
+//  - 1,000치즈 후원이 기본 능력치. 후원 금액이 높을수록 체력·피해량·처치 경험치 증가 (config.ts mothStats)
 export class AshMothQueen extends Boss
 {
     readonly kind = 'moth';
@@ -21,18 +21,18 @@ export class AshMothQueen extends Boss
 
     constructor (ctx: BossContext, x: number, y: number, now: number, donation: number, donor?: string)
     {
-        const hpMult = Math.min(MOTH.hpMultMax, 1 + donation * MOTH.hpPerWon);
-        super(ctx, x, y, 'moth', Math.round(MOTH.hp * hpMult));
+        const stats = mothStats(donation);
+        super(ctx, x, y, 'moth', stats.hp);
 
-        const damageMult = Math.min(MOTH.damageMultMax, 1 + donation * MOTH.damagePerWon);
         this.donation = donation;
-        this.contactDamage = Math.round(MOTH.contactDamage * damageMult);
+        this.contactDamage = stats.contactDamage;
+        this.xp = stats.xp;
         this.body!.setSize(80 * ART_SCALE, 50 * ART_SCALE);
         this.nextAshAt = now + 3000;
         this.nextDashAt = now + MOTH.dashIntervalMs;
 
         const who = donor ? `${donor}님 ` : '';
-        this.showLabel(`재의 나방 여왕\n${who}후원 ${donation.toLocaleString()}원`);
+        this.showLabel(`재의 나방 여왕\n${who}후원 ${donation.toLocaleString()}치즈`);
 
         //  날갯짓
         this.scene.tweens.add({ targets: this, scaleY: artScale(0.82), duration: 160, yoyo: true, repeat: -1 });

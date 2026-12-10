@@ -2,7 +2,7 @@ import { sound } from '../audio/Sound';
 import { followCamera, GAME_HEIGHT, GAME_WIDTH, SCREEN, setupCamera } from '../display';
 import { Scene } from 'phaser';
 import { PALETTE } from '../art/Textures';
-import { DEPTH, FALLBACK_HEAL, LIGHT, MOTH, SHOW_DEBUG_BUTTONS } from '../config';
+import { DEPTH, FALLBACK_HEAL, LIGHT, SHOW_DEBUG_BUTTONS } from '../config';
 import { PASSIVE_IDS, PASSIVES } from '../data/passives';
 import { WeaponId } from '../data/weapons';
 import { Boss } from '../entities/Boss';
@@ -149,8 +149,8 @@ export class Game extends Scene
         {
             createDebugButtons(this, [
                 { label: '밀랍 순례자 소환', onClick: () => this.bosses.spawnPilgrim() ?? this.announce('지금은 소환할 수 없음', '#b0bec5') },
-                { label: '나방 여왕 (후원 5천원)', onClick: () => this.onDonation(5_000, '테스트') },
-                { label: '나방 여왕 (후원 5만원)', onClick: () => this.onDonation(50_000, '테스트') },
+                { label: '나방 여왕 (후원 1천 치즈)', onClick: () => this.onDonation(1_000, '테스트') },
+                { label: '나방 여왕 (후원 1만 치즈)', onClick: () => this.onDonation(10_000, '테스트') },
                 { label: '긴 밤 소환', onClick: () => this.bosses.spawnFinal() ?? this.announce('긴 밤이 이미 와 있음', '#b0bec5') },
                 { label: '긴 밤 다음 페이즈', onClick: () => this.bosses.finalBoss?.skipPhase() },
                 //  AI 서버 연동 테스트: 가짜 시청자 채팅을 서버로 보냄 (검열 -> AI -> 이벤트 경로를 그대로 거침)
@@ -402,8 +402,8 @@ export class Game extends Scene
                 this.experience.dropGem(boss.x, boss.y, boss.xp);
                 break;
             case 'moth':
-                //  날개에서 대량의 불씨가 쏟아짐 (일반 몬스터 30마리 분량)
-                this.experience.burst(boss.x, boss.y, MOTH.dropEmbers);
+                //  날개에서 대량의 불씨가 쏟아짐 (1,000치즈 기준 일반 몬스터 30마리 분량, 후원이 클수록 많아짐)
+                this.experience.burst(boss.x, boss.y, boss.xp);
                 break;
             case 'final':
                 this.playDawnEnding();
